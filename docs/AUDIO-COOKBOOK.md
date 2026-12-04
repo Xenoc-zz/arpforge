@@ -130,23 +130,61 @@ ArpForge can MIDI-learn to any parameter. (CC → parameter, saved to
 | "AudioBox not available" | Ardour's engine owns it. Stop Ardour's engine (or use `ardour` profile). |
 | Double notes | MPK261 is wired to *both* FluidSynth directly *and* the arp. Disconnect one. |
 | `route ardour` not found | Ardour engine not started — start it in Audio/MIDI Setup. |
-| PipeWire crash (SIGSEGV) | Known recurring issue (v1.6.2). `start-audio` again to re-wire. |
+| PipeWire crash (SIGSEGV) | Kernel 7.0 bug — boot 6.17 (see "Known issue" below). Re-run `start-audio` to re-wire. |
 
-## Recording the arp into Ardour
+## Walkthrough: ArpForge → Helm in Ardour (step by step)
 
-1. **Profile**: `start-audio ardour`, then start Ardour's engine (ALSA backend).
-2. **ArpForge**: 🔊 Sound on (creates the `ArpForge` MIDI port), 🎹 MIDI In on.
-3. **Create a MIDI track** in Ardour, add **Helm** (LV2) or another instrument.
-4. **Route**: `start-audio route ardour` (or `pw-link` `ArpForge` → Ardour's MIDI in),
-   then in the track's input selector pick that MIDI port.
-5. **Record**: arm the track (red circle), press Ardour's record + play.
-   The arpeggio lands as MIDI you can edit, quantize, and re-instrument.
-6. **Save**: ArpForge patch (💾) + Ardour session (Session → Save).
+The full "make the arp play Helm" flow. Do this after booting the **6.17** kernel.
 
-**Transport sync**: ArpForge has a `JackClock` for JACK transport. It only applies
-when Ardour uses the **JACK/PipeWire** backend (Ardour's ALSA backend doesn't
-speak JACK transport). If you want the arp to follow Ardour's playhead, switch
-Ardour's engine to "JACK/Pipewire" in Audio/MIDI Setup and use
+1. **Launch the DAW session**
+   ```bash
+   start-audio ardour          # starts Ardour (Flatpak)
+   ```
+
+2. **Start Ardour's engine** — `Window → Audio/MIDI Setup`, backend **ALSA**,
+   device **AudioBox USB 96**, press **Start**. (Until the engine runs, Ardour
+   exposes no MIDI/audio ports.)
+
+3. **Make a session + MIDI track** — `Session → New`, then add a **MIDI track**
+   (`Track → Add Track or Bus → MIDI`).
+
+4. **Load Helm on the track** — in that track's mixer strip, right-click the
+   plugin area → **New Plugin →** search **"Helm"** → add it. Helm is the synth
+   that turns the arp's MIDI into sound.
+
+5. **Launch ArpForge**
+   ```bash
+   uv run python -m arpforge.ide
+   ```
+   Click **🔊 Sound** (opens ArpForge's MIDI out) and **🎹 MIDI In** (MPK261 → arp).
+
+6. **Route ArpForge → Ardour**
+   ```bash
+   start-audio route ardour
+   ```
+   (Or manually: `pw-link` the `ArpForge` output to Ardour's MIDI input.)
+
+7. **Point the track at the arp** — in Ardour, open the track's **input selector**
+   and pick the **ArpForge** MIDI port.
+
+8. **Play** — hold a chord (MPK261 or on-screen piano), press **▶ Play** in
+   ArpForge. Helm now plays the arpeggio.
+
+9. **Record** — arm the track (red circle), press Ardour's **record + play**.
+   The arpeggio lands as editable MIDI. Tweak Helm's sound, quantize,
+   re-instrument.
+
+**Troubleshooting this setup**
+
+- No sound → engine running? Helm on the *same* track? track input = ArpForge?
+  🔊 Sound on?
+- `route ardour` says "not found" → Ardour's engine isn't running yet (step 2).
+- "AudioBox unavailable" → Ardour owns it (normal); don't run `start-audio jam`
+  at the same time.
+
+**Transport sync** — ArpForge has a `JackClock`. It only applies if Ardour uses
+the **JACK/PipeWire** backend (its ALSA backend doesn't speak JACK transport).
+To follow Ardour's playhead, switch Ardour's engine to "JACK/Pipewire" and run
 `uv run python -m arpforge live --sync jack`.
 
 ## Known issue: PipeWire SIGSEGV (kernel 7.0)
@@ -155,6 +193,13 @@ PipeWire 1.6.2 crashes (SIGSEGV in `spa.alsa`) on **kernel 7.0.0-43** when ALSA
 devices/MIDI clients churn. It does *not* appear on **kernel 6.17.0-41**.
 **Fix: boot the 6.17 kernel** (Advanced options → `Linux 6.17.0-41-generic`).
 Crash reports are captured in `/var/crash/` (`_usr_bin_pipewire.*.crash`).
+
+To make 6.17 the *permanent* default (so a normal boot no longer lands on 7.0):
+
+```bash
+sudo sed -i "s|^GRUB_DEFAULT=.*|GRUB_DEFAULT='Advanced options for Ubuntu>Ubuntu, with Linux 6.17.0-41-generic'|" /etc/default/grub
+sudo update-grub
+```
 
 ## Quick reference — the IDE buttons
 
