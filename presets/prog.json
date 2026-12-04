@@ -1,0 +1,15 @@
+{
+  "name": "prog",
+  "tempo_bpm": 120,
+  "bars": 2,
+  "harmony": { "root": 50, "scale": "dorian", "chord": [50, 53, 57] },
+  "pattern": {
+    "kind": "steps",
+    "pitch_mode": "degree",
+    "octaves": 2,
+    "gate": 0.6,
+    "rate": 16,
+    "swing": 0.5,
+    "steps": [0, 1, 2, 3, 4, 5, 6]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "trance",
+  "tempo_bpm": 138,
+  "bars": 2,
+  "harmony": { "root": 57, "scale": "natural_minor", "chord": [57, 60, 64] },
+  "pattern": {
+    "kind": "chord_arp",
+    "note_order": "up-down",
+    "octaves": 2,
+    "gate": 0.5,
+    "rate": 16,
+    "swing": 0.0
+  }
+}

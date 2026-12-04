@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "arpforge"
+version = "0.1.0"
+description = "Anchor+Movement arpeggiator for prog rock & melodic metal"
+requires-python = ">=3.10"
+# The core engine modules are intentionally dependency-free (stdlib only).
+# These runtime deps are imported lazily by the MIDI/OSC/GUI layers.
+# PySide6 pinned to 6.8.x: 6.12.0 has a shiboken refcount bug ("none_dealloc"
+# crash) that aborts the IDE under sustained GUI updates on real displays.
+dependencies = ["mido", "python-rtmidi", "PySide6==6.8.3"]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["arpforge*"]

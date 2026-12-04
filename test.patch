@@ -1,0 +1,109 @@
+{
+  "root": 57,
+  "scale": "natural_minor",
+  "params": {
+    "steps": {
+      "value": 16,
+      "cc": null,
+      "osc": null
+    },
+    "anchor_on": {
+      "value": true,
+      "cc": null,
+      "osc": null
+    },
+    "anchor_pattern": {
+      "value": 37,
+      "cc": null,
+      "osc": null
+    },
+    "anchor_notes": {
+      "value": 1,
+      "cc": null,
+      "osc": null
+    },
+    "shape": {
+      "value": "random",
+      "cc": null,
+      "osc": null
+    },
+    "density": {
+      "value": 0.4,
+      "cc": null,
+      "osc": null
+    },
+    "octaves": {
+      "value": 2,
+      "cc": null,
+      "osc": null
+    },
+    "gate": {
+      "value": 0.7000000000000001,
+      "cc": null,
+      "osc": null
+    },
+    "velocity": {
+      "value": 1.0,
+      "cc": null,
+      "osc": null
+    },
+    "rate": {
+      "value": 16,
+      "cc": null,
+      "osc": null
+    },
+    "swing": {
+      "value": 0.5,
+      "cc": null,
+      "osc": null
+    },
+    "humanize": {
+      "value": 0.0,
+      "cc": null,
+      "osc": null
+    },
+    "seed": {
+      "value": 2491,
+      "cc": null,
+      "osc": null
+    },
+    "rhythm_mode": {
+      "value": "off",
+      "cc": null,
+      "osc": null
+    },
+    "rhythm_amount": {
+      "value": 0.0,
+      "cc": null,
+      "osc": null
+    },
+    "octave_mode": {
+      "value": "off",
+      "cc": null,
+      "osc": null
+    },
+    "octave_amount": {
+      "value": 0.0,
+      "cc": null,
+      "osc": null
+    },
+    "mod_seed": {
+      "value": 0,
+      "cc": null,
+      "osc": null
+    },
+    "bpm": {
+      "value": 120,
+      "cc": null,
+      "osc": null
+    },
+    "hold_mode": {
+      "value": "none",
+      "cc": null,
+      "osc": null
+    }
+  },
+  "progression": [],
+  "bars_per_chord": 1,
+  "progression_on": false
+}

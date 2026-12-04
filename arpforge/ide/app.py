@@ -1,0 +1,480 @@
+"""ArpIDE main window and entry point."""
+from __future__ import annotations
+
+import os
+import random
+import sys
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QAction
+from PySide6.QtWidgets import (
+    QApplication, QCheckBox, QComboBox, QDockWidget, QFileDialog, QFormLayout,
+    QGroupBox, QHBoxLayout, QLabel, QMainWindow, QPushButton, QSlider, QSpinBox,
+    QToolBar, QVBoxLayout, QWidget,
+)
+
+from ..live import LiveArp
+from ..progression import PRESETS, get
+from ..theory import note_name
+from .widgets import NoteGrid, Piano
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, arp: LiveArp | None = None):
+        super().__init__()
+        self.arp = arp or LiveArp(root=57, scale="natural_minor", bpm=120)
+        self._playing = False
+
+        self.setWindowTitle("ArpForge — ArpIDE")
+        self.resize(1040, 700)
+        self.setStyleSheet(
+            "QMainWindow, QDockWidget, QWidget { background: #1b1e24; color: #e6e6e6; }"
+            "QLabel { color: #e6e6e6; }"
+            "QGroupBox { border: 1px solid #3a3f48; margin-top: 10px; "
+            "padding-top: 8px; font-weight: bold; }"
+            "QGroupBox::title { subcontrol-origin: margin; left: 8px; }"
+            "QComboBox, QSpinBox { background: #2a2f38; color: #e6e6e6; "
+            "border: 1px solid #3a3f48; padding: 3px; }"
+            "QSlider::handle:horizontal { background: #00d1b2; width: 14px; "
+            "margin: -4px 0; border-radius: 7px; }"
+            "QSlider::groove:horizontal { background: #2a2f38; height: 6px; "
+            "border-radius: 3px; }"
+            "QToolBar { background: #23272e; border: none; }"
+            "QPushButton { background: #2a2f38; border: 1px solid #3a3f48; "
+            "padding: 4px 10px; border-radius: 4px; }"
+            "QPushButton:hover { background: #343a45; }"
+        )
+
+        self.now_label = QLabel("—")
+        self.now_label.setAlignment(Qt.AlignCenter)
+        self.now_label.setStyleSheet(
+            "font-size: 44px; font-weight: bold; color: #00d1b2;")
+        self.note_grid = NoteGrid()
+        self.legend = QLabel("● Anchor (blue)   ● Movement (orange)   — empty")
+        self.legend.setAlignment(Qt.AlignCenter)
+        self.legend.setStyleSheet("color: #9aa0a8;")
+        self.piano = Piano(start_note=45, octaves=2)
+        self.held_label = QLabel("Held: (none)")
+        self._midi = None
+        self._midi_in = None
+        self._last_pattern_id = None
+        self._last_shown_note = None
+        self._last_shown_step = -1
+        self._last_shown_held = None
+
+        self.piano.noteOn.connect(self.arp.note_on)
+        self.piano.noteOff.connect(self.arp.note_off)
+        self.note_grid.stepEdited.connect(self._on_step_edited)
+
+        self._build_central()
+        self._build_params()
+        self._build_toolbar()
+        self.statusBar().addWidget(self.held_label)
+
+        self.timer = QTimer(self)
+        self.timer.setInterval(16)
+        self.timer.timeout.connect(self._on_tick)
+
+    # --- layout -----------------------------------------------------------
+    def _build_toolbar(self) -> None:
+        tb = QToolBar("Transport")
+        tb.setMovable(False)
+        self.addToolBar(tb)
+        self.play_action = QAction("▶ Play", self)
+        self.play_action.setCheckable(True)
+        self.play_action.toggled.connect(self._toggle_play)
+        tb.addAction(self.play_action)
+        tb.addSeparator()
+        clear = QAction("Clear", self)
+        clear.triggered.connect(self._clear)
+        tb.addAction(clear)
+        rnd = QAction("🎲 Randomize", self)
+        rnd.triggered.connect(self._randomize)
+        tb.addAction(rnd)
+        tb.addSeparator()
+        self.sound_action = QAction("🔊 Sound", self)
+        self.sound_action.setCheckable(True)
+        self.sound_action.toggled.connect(self._toggle_sound)
+        tb.addAction(self.sound_action)
+        self.midi_in_action = QAction("🎹 MIDI In", self)
+        self.midi_in_action.setCheckable(True)
+        self.midi_in_action.toggled.connect(self._toggle_midi_in)
+        tb.addAction(self.midi_in_action)
+        save = QAction("💾 Save", self)
+        save.triggered.connect(self._save)
+        tb.addAction(save)
+        load = QAction("📂 Load", self)
+        load.triggered.connect(self._load)
+        tb.addAction(load)
+        tb.addSeparator()
+        self.manual_action = QAction("✏️ Manual", self)
+        self.manual_action.setCheckable(True)
+        self.manual_action.toggled.connect(self._toggle_manual)
+        tb.addAction(self.manual_action)
+
+    def _build_central(self) -> None:
+        central = QWidget()
+        v = QVBoxLayout(central)
+        v.addWidget(self.now_label)
+        v.addWidget(self.note_grid)
+        v.addWidget(self.legend)
+        v.addWidget(self.piano)
+        self.setCentralWidget(central)
+
+    def _build_params(self) -> None:
+        dock = QDockWidget("Parameters", self)
+        dock.setFeatures(QDockWidget.DockWidgetMovable)
+        panel = QWidget()
+        outer = QVBoxLayout(panel)
+
+        anchor = QGroupBox("Anchor")
+        af = QFormLayout(anchor)
+        self.anchor_on = QCheckBox("enabled")
+        self.anchor_on.setChecked(True)
+        self.anchor_on.toggled.connect(
+            lambda v: self.arp.set_param("anchor_on", v))
+        af.addRow(self.anchor_on)
+        self._slider_row(af, "Pattern", 0, 63, 8, "anchor_pattern", 1, "{:.0f}")
+        self.anchor_notes = self._combo([1, 2, 3], 1, "anchor_notes")
+        af.addRow("Notes", self.anchor_notes)
+        outer.addWidget(anchor)
+
+        mov = QGroupBox("Movement")
+        mf = QFormLayout(mov)
+        self.shape_combo = self._combo(["up", "down", "up-down", "down-up", "random"],
+                                       0, "shape")
+        mf.addRow("Shape", self.shape_combo)
+        self._slider_row(mf, "Density", 0, 100, 60, "density", 0.01, "{:.2f}")
+        self.oct_combo = self._combo([1, 2, 3, 4], 2, "octaves")
+        mf.addRow("Octaves", self.oct_combo)
+        outer.addWidget(mov)
+
+        glob = QGroupBox("Global")
+        gf = QFormLayout(glob)
+        self.steps_combo = self._combo([4, 8, 12, 16, 24, 32, 48, 64], 16, "steps")
+        gf.addRow("Steps", self.steps_combo)
+        self.rate_combo = self._combo([4, 8, 16, 32], 16, "rate", fmt="1/{v}")
+        gf.addRow("Rate", self.rate_combo)
+        self._slider_row(gf, "Gate", 5, 100, 70, "gate", 0.01, "{:.2f}")
+        self._slider_row(gf, "Velocity", 0, 100, 100, "velocity", 0.01, "{:.2f}")
+        self._slider_row(gf, "Swing", 0, 100, 0, "swing", 0.01, "{:.2f}")
+        self._slider_row(gf, "Humanize", 0, 100, 0, "humanize", 0.01, "{:.2f}")
+        self.bpm_spin = self._spin(40, 240, 120, "bpm")
+        gf.addRow("BPM", self.bpm_spin)
+        self.seed_spin = self._spin(0, 9999, 0, "seed")
+        gf.addRow("Seed", self.seed_spin)
+        self.hold_combo = self._combo(
+            ["none", "hold_all", "latch", "chord", "toggle"], 0, "hold_mode")
+        gf.addRow("Hold mode", self.hold_combo)
+        outer.addWidget(glob)
+
+        prog = QGroupBox("Progression")
+        pf = QFormLayout(prog)
+        self.prog_on = QCheckBox("enabled")
+        self.prog_on.toggled.connect(self._toggle_progression)
+        pf.addRow(self.prog_on)
+        self.prog_combo = QComboBox()
+        self.prog_combo.addItem("(off)", None)
+        for name in PRESETS:
+            self.prog_combo.addItem(name, name)
+        self.prog_combo.currentIndexChanged.connect(self._set_progression)
+        pf.addRow("Preset", self.prog_combo)
+        self.bars_spin = QSpinBox()
+        self.bars_spin.setRange(1, 8)
+        self.bars_spin.setValue(1)
+        self.bars_spin.valueChanged.connect(
+            lambda v: setattr(self.arp, "bars_per_chord", v))
+        pf.addRow("Bars/chord", self.bars_spin)
+        outer.addWidget(prog)
+
+        mod = QGroupBox("Modifiers")
+        mf = QFormLayout(mod)
+        self.rhythm_combo = self._combo(["off", "mute", "double", "triple", "quad"],
+                                        0, "rhythm_mode")
+        mf.addRow("Rhythm", self.rhythm_combo)
+        self._slider_row(mf, "Rhythm amount", 0, 100, 0, "rhythm_amount", 0.01, "{:.2f}")
+        self.octmod_combo = self._combo(["off", "-2", "-1", "+1", "+2"], 0, "octave_mode")
+        mf.addRow("Octave", self.octmod_combo)
+        self._slider_row(mf, "Octave amount", 0, 100, 0, "octave_amount", 0.01, "{:.2f}")
+        seed_btn = QPushButton("New Seed")
+        seed_btn.clicked.connect(self._new_mod_seed)
+        mf.addRow(seed_btn)
+        outer.addWidget(mod)
+
+        outer.addStretch(1)
+        dock.setWidget(panel)
+        self.addDockWidget(Qt.RightDockWidgetArea, dock)
+
+    # --- param widget helpers --------------------------------------------
+    def _slider_row(self, form, label, lo, hi, value, param, scale, fmt):
+        row = QWidget()
+        h = QHBoxLayout(row)
+        h.setContentsMargins(0, 0, 0, 0)
+        s = QSlider(Qt.Horizontal)
+        s.setRange(lo, hi)
+        s.setValue(value)
+        lbl = QLabel()
+
+        def update(v):
+            val = v * scale
+            self.arp.set_param(param, val)
+            lbl.setText(fmt.format(val))
+
+        s.valueChanged.connect(update)
+        update(value)
+        h.addWidget(s, 1)
+        h.addWidget(lbl)
+        form.addRow(label, row)
+        return s
+
+    def _combo(self, values, current, param, fmt="{v}"):
+        c = QComboBox()
+        for v in values:
+            c.addItem(fmt.format(v=v), v)
+        # pick index matching current value
+        idx = next((i for i, v in enumerate(values) if v == current), 0)
+        c.setCurrentIndex(idx)
+        c.currentIndexChanged.connect(
+            lambda _: self.arp.set_param(param, c.currentData()))
+        return c
+
+    def _spin(self, lo, hi, value, param):
+        s = QSpinBox()
+        s.setRange(lo, hi)
+        s.setValue(value)
+        s.valueChanged.connect(lambda v: self.arp.set_param(param, v))
+        return s
+
+    # --- actions ----------------------------------------------------------
+    def _toggle_play(self, playing: bool) -> None:
+        self._playing = playing
+        if playing:
+            self.arp.reset()
+            self.timer.start()
+        else:
+            self.timer.stop()
+            self.arp.release_all()
+
+    def _clear(self) -> None:
+        self.arp.clear()
+        self.piano.held.clear()
+        self.piano.update()
+        # refresh the grid/labels immediately (don't wait for the next tick)
+        self.note_grid.set_pattern(self.arp.pattern.steps)
+        self.note_grid.set_active(self.arp.step_index)
+        self._last_pattern_id = None
+        self._last_shown_step = -1
+        self._last_shown_held = None
+        self.held_label.setText("Held: (none)")
+        self.now_label.setText("—")
+
+    def _toggle_midi_in(self, on: bool) -> None:
+        if on:
+            from ..midi import MidiIn, connect_pipewire, disconnect_pipewire
+            import time
+            try:
+                self._midi_in = MidiIn("ArpForge In", virtual=True)
+                self.arp.midi_in = self._midi_in
+                self.statusBar().showMessage("MIDI in 'ArpForge In' open")
+                src = dst = None
+                for _ in range(30):  # retry ~3s for the port to appear
+                    try:
+                        src, dst = connect_pipewire("MPK261", "ArpForge In")
+                        break
+                    except RuntimeError:
+                        time.sleep(0.1)
+                if src:
+                    self.statusBar().showMessage(f"MIDI in: {src} -> {dst}")
+                else:
+                    self.statusBar().showMessage("MIDI in open, MPK261 not linked")
+                # avoid double notes: drop the direct MPK261 -> FluidSynth link
+                # so the arp is the (only) sound source for the keyboard.
+                if disconnect_pipewire("MPK261", "FLUID Synth"):
+                    self.statusBar().showMessage(
+                        "MIDI in ready (dropped direct MPK261->FluidSynth)")
+            except Exception as e:  # noqa: BLE001
+                self.statusBar().showMessage(f"MIDI in error: {e}")
+                self.midi_in_action.setChecked(False)
+        else:
+            self.arp.midi_in = None
+            if self._midi_in is not None:
+                self._midi_in.close()
+                self._midi_in = None
+            self.statusBar().showMessage("MIDI in off")
+
+    def _on_step_edited(self, idx, step) -> None:
+        self.arp.edit_step(idx, step)
+        self.note_grid.set_pattern(self.arp.pattern.steps)
+        self.note_grid.set_active(self.arp.step_index)
+        self._last_pattern_id = None
+        self.manual_action.setChecked(True)
+
+    def _toggle_manual(self, on: bool) -> None:
+        self.arp.set_manual(on)
+        self.note_grid.set_pattern(self.arp.pattern.steps)
+        self.note_grid.set_active(self.arp.step_index)
+        self._last_pattern_id = None
+
+    def _new_mod_seed(self) -> None:
+        self.arp.set_param("mod_seed", random.randint(0, 9999))
+
+    def _randomize(self) -> None:
+        self.arp.set_param("anchor_pattern", random.randint(1, 63))
+        self.arp.set_param("shape", random.choice(["up", "down", "up-down",
+                                                   "down-up", "random"]))
+        self.arp.set_param("density", round(random.uniform(0.2, 1.0), 2))
+        self.arp.set_param("octaves", random.choice([1, 2, 2, 3]))
+        self.arp.set_param("swing", round(random.choice([0, 0, 0.5, 0.6]), 2))
+        self.arp.set_param("seed", random.randint(0, 9999))
+        self._sync_widgets()
+
+    def _toggle_progression(self, on: bool) -> None:
+        self.arp.progression_on = on
+        self.arp._prog_idx = -1
+        self.arp._refresh()
+
+    def _set_progression(self) -> None:
+        name = self.prog_combo.currentData()
+        if name:
+            self.arp.set_progression(get(name))
+            self.prog_on.setChecked(True)
+        else:
+            self.arp.set_progression([])
+
+    def _toggle_sound(self, on: bool) -> None:
+        if on:
+            from ..midi import MidiOut, connect_pipewire
+            try:
+                self._midi = MidiOut("ArpForge")
+                self.arp.midi_out = self._midi
+                self.statusBar().showMessage("MIDI port 'ArpForge' open")
+                for target in ("fluid", "synth", "carla", "ardour", "lmms"):
+                    try:
+                        src, dst = connect_pipewire("ArpForge", target)
+                        self.statusBar().showMessage(f"connected {src} -> {dst}")
+                        break
+                    except RuntimeError:
+                        continue
+            except Exception as e:  # noqa: BLE001
+                self.statusBar().showMessage(f"MIDI error: {e}")
+                self.sound_action.setChecked(False)
+        else:
+            self.arp.midi_out = None
+            if self._midi is not None:
+                self._midi.close()
+                self._midi = None
+            self.statusBar().showMessage("MIDI out off")
+
+    def _save(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save patch", "", "ArpForge patch (*.json)")
+        if path:
+            self.arp.save_patch(path)
+            self.statusBar().showMessage(f"saved {path}")
+
+    def _load(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Load patch", "", "ArpForge patch (*.json)")
+        if path:
+            self.arp.load_patch(path)
+            self._sync_widgets()
+            self.statusBar().showMessage(f"loaded {path}")
+
+    def _sync_widgets(self) -> None:
+        """Push current param values back into the widgets (after randomize)."""
+        p = self.arp.params
+        self.shape_combo.setCurrentText(p.get("shape"))
+        self.anchor_notes.setCurrentText(str(p.get("anchor_notes")))
+        self.oct_combo.setCurrentText(str(p.get("octaves")))
+        self.steps_combo.setCurrentText(str(p.get("steps")))
+        self.rate_combo.setCurrentText(str(p.get("rate")))
+        self.bpm_spin.setValue(int(p.get("bpm")))
+        self.seed_spin.setValue(int(p.get("seed")))
+        self.hold_combo.setCurrentText(p.get("hold_mode"))
+
+    def _on_tick(self) -> None:
+        self.arp.tick()
+        # Minimal GUI updates: only touch a widget when its value actually
+        # changed, so the 60 Hz timer doesn't hammer Qt with no-op repaints.
+        note = self.arp.last_note
+        if note != self._last_shown_note:
+            self._last_shown_note = note
+            self.now_label.setText(note_name(note) if note is not None else "—")
+
+        step = self.arp.step_index
+        if step != self._last_shown_step:
+            self._last_shown_step = step
+            self.note_grid.set_active(step)
+
+        if id(self.arp.pattern) != self._last_pattern_id:
+            self._last_pattern_id = id(self.arp.pattern)
+            self.note_grid.set_pattern(self.arp.pattern.steps)
+
+        held_key = tuple(sorted(self.arp.held))
+        if held_key != self._last_shown_held:
+            self._last_shown_held = held_key
+            held = "  ".join(note_name(n) for n in held_key)
+            self.held_label.setText("Held: " + (held or "(none)"))
+
+    def closeEvent(self, event) -> None:
+        self.timer.stop()
+        self.arp.release_all()
+        if self._midi is not None:
+            self._midi.close()
+        if self._midi_in is not None:
+            self._midi_in.close()
+        super().closeEvent(event)
+
+
+def main(argv=None) -> int:
+    # Run under X11/XWayland by default (a conservative choice; the earlier
+    # "none_dealloc" crashes were a PySide6 6.12 bug, fixed by pinning 6.8.3).
+    # Override with QT_QPA_PLATFORM=wayland to force native Wayland.
+    os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
+
+    args = list(sys.argv if argv is None else argv)
+    shot_path = None
+    if "--screenshot" in args:
+        i = args.index("--screenshot")
+        if i + 1 < len(args):
+            shot_path = args[i + 1]
+            del args[i:i + 2]
+        else:
+            shot_path = "arpide.png"
+            del args[i:i + 1]
+
+    app = QApplication(args)
+    arp = LiveArp(root=57, scale="natural_minor", bpm=120)
+    win = MainWindow(arp)
+    win.show()
+
+    if "--seconds" in args:
+        i = args.index("--seconds")
+        QTimer.singleShot(int(args[i + 1]) * 1000, win.close)
+
+    if shot_path:
+        for n in (57, 60, 64, 67):   # Am7
+            win.piano.held.add(n)
+            arp.note_on(n)
+        win.piano.update()
+        win.play_action.setChecked(True)
+
+        def _shot():
+            import gc
+            pix = win.grab()
+            pix.save(shot_path)
+            print(f"screenshot saved to {shot_path}", flush=True)
+            del pix
+            gc.collect()
+            app.exit(0)
+
+        QTimer.singleShot(900, _shot)
+
+    # os._exit skips Python finalization, avoiding a PySide6 shutdown refcount
+    # crash ("none_dealloc") triggered by GC of our signal/lambda connections.
+    rc = app.exec()
+    os._exit(rc)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

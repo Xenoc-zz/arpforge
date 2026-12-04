@@ -1,0 +1,155 @@
+"""Command-line interface.
+
+Usage:
+    python -m arpforge list
+    python -m arpforge play <preset> [--bpm 138] [--connect fluid] [--seconds 10]
+    python -m arpforge live [--bpm 120] [--connect fluid] [--learn swing] ...
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="arpforge", description="ArpForge arpeggiator")
+    sub = parser.add_subparsers(dest="cmd")
+
+    sub.add_parser("list", help="list available presets")
+
+    play = sub.add_parser("play", help="play a preset loop live")
+    play.add_argument("preset", help="preset name")
+    play.add_argument("--bpm", type=float, default=None, help="override tempo")
+    play.add_argument("--port", default="ArpForge", help="MIDI port name")
+    play.add_argument("--connect", metavar="SUBSTR",
+                      help="auto-connect the MIDI port to a PipeWire input matching SUBSTR")
+    play.add_argument("--seconds", type=float, default=None,
+                      help="auto-stop after N seconds (omit to play until Ctrl-C)")
+
+    live = sub.add_parser("live", help="live arpeggiator: hold a chord, tweak via CC")
+    live.add_argument("--root", type=int, default=48, help="tonic MIDI note")
+    live.add_argument("--scale", default="natural_minor", help="scale/mode name")
+    live.add_argument("--bpm", type=float, default=120.0, help="tempo")
+    live.add_argument("--connect", metavar="SUBSTR",
+                      help="auto-connect MIDI out to a PipeWire input matching SUBSTR")
+    live.add_argument("--in-substr", metavar="SUBSTR",
+                      help="auto-connect a MIDI source (e.g. 'mpk') to the input port")
+    live.add_argument("--learn", action="append", metavar="PARAM", default=[],
+                      help="MIDI-learn: bind the next CC to PARAM (repeatable)")
+    live.add_argument("--sync", choices=["internal", "jack"], default="internal",
+                      help="clock source: internal tempo, or JACK transport")
+    live.add_argument("--osc", type=int, metavar="PORT", default=None,
+                      help="send OSC (note/param) to 127.0.0.1:PORT")
+    live.add_argument("--mappings", default="~/.config/arpforge/mappings.json",
+                      help="file to persist MIDI CC bindings")
+    live.add_argument("--seconds", type=float, default=None,
+                      help="auto-stop after N seconds")
+
+    args = parser.parse_args(argv)
+    if args.cmd is None:
+        parser.print_help()
+        return 1
+
+    from .presets import list_presets, load_preset
+
+    if args.cmd == "list":
+        for name in list_presets():
+            print(name)
+        return 0
+
+    if args.cmd == "play":
+        return _run_play(args)
+
+    return _run_live(args)
+
+
+def _run_play(args) -> int:
+    from .midi import MidiOut, connect_pipewire
+    from .player import Player
+    from .presets import load_preset
+
+    song = load_preset(args.preset)
+    midi = MidiOut(args.port)
+    print(f"opened MIDI port '{args.port}'")
+    if args.connect:
+        src, dst = connect_pipewire(args.port, args.connect)
+        print(f"connected {src} -> {dst}")
+
+    player = Player(song, bpm=args.bpm, midi_out=midi)
+    print(f"playing '{args.preset}' @ {player.bpm} BPM "
+          f"(port '{args.port}') — Ctrl-C to stop")
+    player.start()
+    try:
+        _wait(args.seconds)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        player.stop()
+        midi.close()
+    return 0
+
+
+def _run_live(args) -> int:
+    from .live import LiveArp
+    from .midi import MidiIn, MidiOut, connect_pipewire
+
+    midi_out = MidiOut("ArpForge")
+    midi_in = MidiIn("ArpForge In")
+
+    clock = None
+    if args.sync == "jack":
+        from .jackclock import JackClock
+        clock = JackClock()
+        print("sync: JACK transport (play/pause follows the transport)")
+
+    osc_out = None
+    if args.osc:
+        from .osc import OscOut
+        osc_out = OscOut("127.0.0.1", args.osc)
+        print(f"OSC out -> 127.0.0.1:{args.osc}")
+
+    arp = LiveArp(root=args.root, scale=args.scale, bpm=args.bpm,
+                  midi_out=midi_out, midi_in=midi_in, osc_out=osc_out,
+                  clock=clock, mappings_path=args.mappings)
+    for param in args.learn:
+        arp.learn(param)
+
+    print(f"live arp: root={args.root} scale={args.scale} bpm={args.bpm} "
+          f"sync={args.sync}")
+    if args.connect:
+        src, dst = connect_pipewire("ArpForge", args.connect)
+        print(f"out: {src} -> {dst}")
+    if args.in_substr:
+        src, dst = connect_pipewire(args.in_substr, "ArpForge In")
+        print(f"in:  {src} -> {dst}")
+    if args.learn:
+        print(f"MIDI-learn queued for: {', '.join(args.learn)} — "
+              "twist a knob on your controller to bind each")
+
+    arp.start()
+    try:
+        _wait(args.seconds)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        arp.stop()
+        midi_out.close()
+        midi_in.close()
+        if clock is not None:
+            clock.close()
+        if osc_out is not None:
+            osc_out.close()
+    return 0
+
+
+def _wait(seconds: float | None) -> None:
+    if seconds is not None:
+        time.sleep(seconds)
+    else:
+        while True:
+            time.sleep(1)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

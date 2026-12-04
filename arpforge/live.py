@@ -1,0 +1,396 @@
+"""Live arpeggiator (Anchor + Movement model).
+
+Hold a chord (MIDI in / piano) and it plays an *Anchor + Movement* arpeggio:
+
+* **Anchor** — a sparse, downbeat-pulsed groove (1..3 low chord notes).
+* **Movement** — melodic notes filling the gaps, shaped and densitied.
+
+Parameters are live-tweakable via MIDI CC (MIDI-learn). The scheduler is
+tick-driven and clock-agnostic (internal ``TempoClock`` or ``JackClock``).
+
+Threading model (v0): a single scheduler thread polls MIDI input, updates state,
+advances steps and sends output. A GUI can instead drive :meth:`tick` from a
+QTimer (single-threaded).
+"""
+from __future__ import annotations
+
+import json
+import os
+import random
+import threading
+
+from .arplab import generate_pattern
+from .clock import PPQN, TempoClock, subdivision_ticks, swing_offset
+from .events import NoteOff, NoteOn
+from .parameters import Parameter, ParameterBank
+from .pattern import Pattern
+
+DEFAULT_MAPPINGS = "~/.config/arpforge/mappings.json"
+
+# params whose change requires regenerating the pattern (vs. applied live)
+_REGEN = {"steps", "anchor_pattern", "anchor_notes", "shape", "density",
+          "octaves", "anchor_on", "seed", "rhythm_mode", "rhythm_amount",
+          "octave_mode", "octave_amount", "mod_seed"}
+
+
+class LiveArp:
+    def __init__(self, *, root: int = 48, scale: str = "natural_minor",
+                 bpm: float = 120.0, midi_out=None, midi_in=None,
+                 osc_out=None, clock=None, mappings_path: str | None = None):
+        self.root = root
+        self.scale = scale
+        self.midi_out = midi_out
+        self.midi_in = midi_in
+        self.osc_out = osc_out
+        self.mappings_path = mappings_path
+        self._clock = clock if clock is not None else TempoClock(bpm)
+
+        self.params = ParameterBank(name="live")
+        p = self.params.add
+        p(Parameter("steps", 16, choices=[4, 8, 12, 16, 24, 32, 48, 64]))
+        p(Parameter("anchor_on", True, choices=[False, True]))
+        p(Parameter("anchor_pattern", 8, 0, 63))
+        p(Parameter("anchor_notes", 1, choices=[1, 2, 3]))
+        p(Parameter("shape", "up", choices=["up", "down", "up-down",
+                                             "down-up", "random"]))
+        p(Parameter("density", 0.6, 0.0, 1.0))
+        p(Parameter("octaves", 2, choices=[1, 2, 3, 4]))
+        p(Parameter("gate", 0.7, 0.05, 1.0))
+        p(Parameter("velocity", 1.0, 0.0, 1.0))
+        p(Parameter("rate", 16, choices=[4, 8, 16, 32]))
+        p(Parameter("swing", 0.0, 0.0, 1.0))
+        p(Parameter("humanize", 0.0, 0.0, 1.0))
+        p(Parameter("seed", 0, 0, 9999))
+        p(Parameter("rhythm_mode", "off",
+                    choices=["off", "mute", "double", "triple", "quad"]))
+        p(Parameter("rhythm_amount", 0.0, 0.0, 1.0))
+        p(Parameter("octave_mode", "off", choices=["off", "-2", "-1", "+1", "+2"]))
+        p(Parameter("octave_amount", 0.0, 0.0, 1.0))
+        p(Parameter("mod_seed", 0, 0, 9999))
+        p(Parameter("bpm", bpm, 40.0, 240.0))
+        p(Parameter("hold_mode", "none",
+                    choices=["none", "hold_all", "latch", "chord", "toggle"]))
+
+        self.down: set[int] = set()   # keys physically held
+        self.held: set[int] = set()   # notes the arp plays
+        self.pattern: Pattern = Pattern(name="empty", steps=[],
+                                        pitch_mode="absolute")
+        self.manual = False
+        self.progression: list[tuple[int, ...]] = []
+        self.bars_per_chord = 1
+        self.progression_on = False
+        self._prog_idx = -1
+        self._step_index = 0
+        self.last_note: int | None = None
+        self._sounding: dict[int, int] = {}        # note -> note-off tick
+        self._pending_onsets: list[tuple] = []     # (on_tick, note, vel, dur)
+        self._learn_targets: list[str] = []
+        self._last_tick = 0
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+        if self.mappings_path:
+            self.load_mappings(self.mappings_path)
+
+    # --- input handlers (called from the scheduler thread's poll) ---------
+    def learn(self, param: str) -> None:
+        if param in self.params.params:
+            self._learn_targets.append(param)
+
+    def note_on(self, note: int) -> None:
+        mode = self.params.get("hold_mode")
+        first = not self.down
+        self.down.add(note)
+        if mode == "none":
+            self.held.add(note)
+        elif mode == "hold_all":
+            self.held.add(note)
+        elif mode == "latch":
+            if first:
+                self.held.clear()
+            self.held.add(note)
+        elif mode == "chord":
+            self.held.add(note)
+        elif mode == "toggle":
+            if note in self.held:
+                self.held.discard(note)
+            else:
+                self.held.add(note)
+        if not self.held:
+            self._all_notes_off()
+        if first:
+            self._step_index = 0
+        self._refresh()
+
+    def note_off(self, note: int) -> None:
+        mode = self.params.get("hold_mode")
+        self.down.discard(note)
+        if mode == "none":
+            self.held.discard(note)
+        elif mode == "chord":
+            if not self.down:
+                self.held.clear()
+        if not self.held:
+            self._all_notes_off()
+        self._refresh()
+
+    def clear(self) -> None:
+        """Clear all held/latched notes (the 'Clear' button)."""
+        self.held.clear()
+        self.down.clear()
+        self._all_notes_off()
+        self._refresh()
+
+    def on_cc(self, cc: int, value: int) -> None:
+        if self._learn_targets:
+            self.params.learn(self._learn_targets.pop(0), cc)
+            if self.mappings_path:
+                self.save_mappings(self.mappings_path)
+        changed = self.params.on_cc(cc, value)
+        if _REGEN & set(changed):
+            self._refresh()
+        if "bpm" in changed and isinstance(self._clock, TempoClock):
+            self._clock.bpm = self.params.get("bpm")
+        if self.osc_out is not None:
+            for name in changed:
+                self._send_osc(f"/arp/param/{name}", self.params.get(name))
+
+    def set_param(self, name: str, value) -> None:
+        """Set a parameter programmatically (GUI), mirroring CC behaviour."""
+        self.params.set(name, value)
+        if name in _REGEN:
+            self._refresh()
+        if name == "bpm" and isinstance(self._clock, TempoClock):
+            self._clock.bpm = value
+
+    def release_all(self) -> None:
+        self._all_notes_off()
+
+    @property
+    def step_index(self) -> int:
+        return self._step_index
+
+    # --- state ------------------------------------------------------------
+    def _active_chord(self):
+        if self.progression_on and self.progression:
+            return self.progression[self._prog_idx % len(self.progression)]
+        return self.held
+
+    def _refresh(self) -> None:
+        if self.manual:
+            return
+        chord = self._active_chord()
+        if chord:
+            self.pattern = generate_pattern(
+                chord,
+                steps=self.params.get("steps"),
+                anchor_pattern=self.params.get("anchor_pattern")
+                if self.params.get("anchor_on") else 0,
+                anchor_notes=self.params.get("anchor_notes"),
+                shape=self.params.get("shape"),
+                density=self.params.get("density"),
+                octaves=self.params.get("octaves"),
+                seed=int(self.params.get("seed")),
+                rhythm_mode=self.params.get("rhythm_mode"),
+                rhythm_amount=self.params.get("rhythm_amount"),
+                octave_mode=self.params.get("octave_mode"),
+                octave_amount=self.params.get("octave_amount"),
+                mod_seed=int(self.params.get("mod_seed")),
+            )
+        else:
+            self.pattern = Pattern(name="empty", steps=[], pitch_mode="absolute")
+
+    def set_progression(self, chords, bars_per_chord: int = 1) -> None:
+        self.progression = [tuple(sorted(c)) for c in chords]
+        self.bars_per_chord = max(1, bars_per_chord)
+        self._prog_idx = -1
+        self._refresh()
+
+    def set_manual(self, on: bool) -> None:
+        """Toggle manual (user-edited) pattern mode.
+
+        In manual mode the pattern is NOT regenerated on chord/param changes;
+        it is edited step-by-step via :meth:`edit_step`. Turning it off
+        regenerates from the current parameters.
+        """
+        self.manual = on
+        if not on:
+            self._refresh()
+
+    def edit_step(self, index: int, step) -> None:
+        """Set one step in manual mode. ``step`` is a Step or None (delete)."""
+        from .pattern import Step as _Step
+        if not self.manual:
+            self.set_manual(True)
+        n = self.params.get("steps")
+        if len(self.pattern.steps) != n:
+            self.pattern = Pattern(name="manual", pitch_mode="absolute",
+                                   steps=[_Step(rest=True) for _ in range(n)])
+        self.pattern.steps[index] = step if step is not None else _Step(rest=True)
+
+    def _all_notes_off(self) -> None:
+        for note in list(self._sounding):
+            self._send(NoteOff(note))
+        self._sounding.clear()
+        self._pending_onsets.clear()
+
+    # --- scheduler --------------------------------------------------------
+    def start(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
+        self._all_notes_off()
+        if self.midi_out is not None:
+            getattr(self.midi_out, "panic", lambda: None)()
+
+    def reset(self) -> None:
+        if isinstance(self._clock, TempoClock):
+            self._clock.reset()
+        self._last_tick = self._clock.ticks()
+        self._step_index = 0
+        self._all_notes_off()
+
+    def _step_ticks(self) -> int:
+        return subdivision_ticks(self.params.get("rate"))
+
+    def tick(self) -> None:
+        if self.midi_in is not None:
+            for kind, data in self.midi_in.poll():
+                if kind == "note_on":
+                    note, vel = data
+                    self.note_off(note) if vel == 0 else self.note_on(note)
+                elif kind == "note_off":
+                    self.note_off(data[0])
+                elif kind == "cc":
+                    self.on_cc(*data)
+
+        now_tick = self._clock.ticks()
+        step_ticks = self._step_ticks()
+
+        # advance the chord progression (4/4 bars; see _active_chord)
+        if self.progression_on and self.progression:
+            chord_ticks = 4 * PPQN * self.bars_per_chord
+            idx = (now_tick // chord_ticks) % len(self.progression)
+            if idx != self._prog_idx:
+                self._prog_idx = idx
+                self._refresh()
+
+        if now_tick < self._last_tick or now_tick - self._last_tick > step_ticks * 8:
+            self._last_tick = now_tick
+            self._all_notes_off()
+
+        for note in [n for n, off in self._sounding.items() if off <= now_tick]:
+            self._send(NoteOff(note))
+            del self._sounding[note]
+
+        still = []
+        for item in self._pending_onsets:
+            on_tick, note, vel, dur = item
+            if on_tick <= now_tick:
+                self._send(NoteOn(note, vel))
+                self._sounding[note] = on_tick + dur
+            else:
+                still.append(item)
+        self._pending_onsets = still
+
+        while self._last_tick + step_ticks <= now_tick:
+            self._last_tick += step_ticks
+            self._schedule_step(self._last_tick)
+
+    def _schedule_step(self, at_tick: int) -> None:
+        steps = self.pattern.steps
+        if not steps:
+            return
+        step = steps[self._step_index % len(steps)]
+        self._step_index += 1
+        if step.rest:
+            return
+
+        step_ticks = self._step_ticks()
+        self.last_note = step.pitch
+
+        velocity = self.params.get("velocity")
+        humanize = self.params.get("humanize")
+        delay = swing_offset(self._step_index, self.params.get("swing"), step_ticks)
+        if humanize > 0:
+            velocity *= 1.0 + random.uniform(-humanize, humanize)
+            delay += int(random.uniform(-humanize, humanize) * step_ticks * 0.3)
+        vel = max(1, min(127, int(round(velocity * 127))))
+        dur = max(1, int(step_ticks * self.params.get("gate")))
+        ratchet = getattr(step, "ratchet", 1)
+        if ratchet <= 1:
+            self._pending_onsets.append((at_tick + delay, step.pitch, vel, dur))
+        else:
+            sub = max(1, step_ticks // ratchet)
+            sub_dur = max(1, int(sub * self.params.get("gate")))
+            for r in range(ratchet):
+                self._pending_onsets.append(
+                    (at_tick + delay + r * sub, step.pitch, vel, sub_dur))
+
+    def _send(self, event) -> None:
+        if self.midi_out is not None:
+            self.midi_out.send(event)
+        if self.osc_out is not None:
+            if isinstance(event, NoteOn):
+                self._send_osc("/arp/note", event.note, event.velocity)
+            elif isinstance(event, NoteOff):
+                self._send_osc("/arp/note_off", event.note)
+
+    def _send_osc(self, address: str, *args) -> None:
+        if self.osc_out is not None:
+            self.osc_out.send(address, *args)
+
+    def _run(self) -> None:
+        self._last_tick = self._clock.ticks()
+        while not self._stop.is_set():
+            self.tick()
+            self._stop.wait(0.001)
+
+    # --- persistence ------------------------------------------------------
+    def save_mappings(self, path: str) -> None:
+        path = os.path.expanduser(path)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            json.dump(self.params.bindings(), f, indent=2)
+
+    def load_mappings(self, path: str) -> None:
+        path = os.path.expanduser(path)
+        if os.path.exists(path):
+            with open(path) as f:
+                self.params.set_bindings(json.load(f))
+
+    # --- patch (save/load everything) ------------------------------------
+    def save_patch(self, path: str) -> None:
+        path = os.path.expanduser(path)
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        data = {
+            "root": self.root,
+            "scale": self.scale,
+            "params": self.params.snapshot(),
+            "progression": [list(c) for c in self.progression],
+            "bars_per_chord": self.bars_per_chord,
+            "progression_on": self.progression_on,
+        }
+        with open(path, "w") as f:
+            json.dump(data, f, indent=2)
+
+    def load_patch(self, path: str) -> None:
+        with open(os.path.expanduser(path)) as f:
+            data = json.load(f)
+        self.root = data.get("root", self.root)
+        self.scale = data.get("scale", self.scale)
+        self.params.restore(data.get("params", {}))
+        self.progression = [tuple(c) for c in data.get("progression", [])]
+        self.bars_per_chord = data.get("bars_per_chord", 1)
+        self.progression_on = data.get("progression_on", False)
+        self._prog_idx = -1
+        if isinstance(self._clock, TempoClock):
+            self._clock.bpm = self.params.get("bpm")
+        self._refresh()
