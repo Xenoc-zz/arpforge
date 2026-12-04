@@ -16,6 +16,7 @@ from __future__ import annotations
 import random
 
 from .pattern import Pattern, Step, order_indices
+from .treatments import apply_octave_spread, parse_rhythm, rhythm_at, select_tones
 
 SHAPES = ["up", "down", "up-down", "down-up", "random"]
 
@@ -39,8 +40,12 @@ def generate_pattern(
     octave_mode: str = "off",
     octave_amount: float = 0.0,
     mod_seed: int = 0,
+    tone_selector: str = "all",
+    rhythm_spec: str = "",
+    octave_spread: str = "linear",
 ) -> Pattern:
     held = sorted(set(held))
+    held = _apply_tone_selector(held, tone_selector)
     anchor = _anchor(steps, anchor_pattern, anchor_notes, seed, held)
     movement = _movement(steps, anchor, shape, density, octaves, seed, held)
 
@@ -57,6 +62,8 @@ def generate_pattern(
 
     _apply_modifiers(out, rhythm_mode, rhythm_amount, octave_mode,
                      octave_amount, mod_seed)
+    _apply_octave_spread(out, octave_spread)
+    _apply_rhythm(out, rhythm_spec)
     return Pattern(name="arplab", steps=out, pitch_mode="absolute")
 
 
@@ -86,6 +93,50 @@ def _apply_modifiers(out, rhythm_mode, rhythm_amount, octave_mode,
         for s in out:
             if not s.rest and rng.random() < octave_amount:
                 s.pitch += shift * 12
+
+
+def _apply_tone_selector(held, selector):
+    """Filter held MIDI notes down to the selected chord tones."""
+    if selector in ("", "all") or not held:
+        return held
+    root = min(held)
+    intervals = [n - root for n in held]
+    selected = select_tones(intervals, selector)
+    return sorted({root + i for i in selected})
+
+
+def _apply_rhythm(out, rhythm_spec):
+    """Apply a rhythm pattern (active/accent/gate) over the step list."""
+    if not rhythm_spec:
+        return
+    rhythm = parse_rhythm(rhythm_spec)
+    for i, s in enumerate(out):
+        r = rhythm_at(rhythm, i)
+        if not r.active:
+            if not s.rest:
+                s.rest = True
+                s.role = ""
+            continue
+        if s.rest:
+            continue
+        if r.accent != 1.0:
+            s.velocity = max(0.05, min(1.0, s.velocity * r.accent))
+        if r.gate != 1.0:
+            s.gate = min(1.0, s.gate * r.gate)
+
+
+def _apply_octave_spread(out, octave_spread):
+    """Apply an octave-spread mode to the sequence of sounding pitches."""
+    if octave_spread in ("", "linear"):
+        return
+    notes = [s.pitch for s in out if not s.rest]
+    if not notes:
+        return
+    spread = apply_octave_spread(notes, octave_spread)
+    it = iter(spread)
+    for s in out:
+        if not s.rest:
+            s.pitch = next(it)
 
 
 def _anchor(steps, pattern_num, anchor_notes, seed, held):

@@ -30,7 +30,8 @@ DEFAULT_MAPPINGS = "~/.config/arpforge/mappings.json"
 # params whose change requires regenerating the pattern (vs. applied live)
 _REGEN = {"steps", "anchor_pattern", "anchor_notes", "shape", "density",
           "octaves", "anchor_on", "seed", "rhythm_mode", "rhythm_amount",
-          "octave_mode", "octave_amount", "mod_seed"}
+          "octave_mode", "octave_amount", "mod_seed",
+          "tone_selector", "octave_spread", "rhythm_spec"}
 
 
 class LiveArp:
@@ -67,6 +68,11 @@ class LiveArp:
         p(Parameter("octave_mode", "off", choices=["off", "-2", "-1", "+1", "+2"]))
         p(Parameter("octave_amount", 0.0, 0.0, 1.0))
         p(Parameter("mod_seed", 0, 0, 9999))
+        p(Parameter("tone_selector", "all",
+                    choices=["all", "root", "no_fifth", "root_5", "shell", "top_tones"]))
+        p(Parameter("octave_spread", "linear",
+                    choices=["linear", "octave_up", "root_bass", "expanding", "converging"]))
+        p(Parameter("rhythm_spec", ""))
         p(Parameter("bpm", bpm, 40.0, 240.0))
         p(Parameter("hold_mode", "none",
                     choices=["none", "hold_all", "latch", "chord", "toggle"]))
@@ -196,6 +202,9 @@ class LiveArp:
                 octave_mode=self.params.get("octave_mode"),
                 octave_amount=self.params.get("octave_amount"),
                 mod_seed=int(self.params.get("mod_seed")),
+                tone_selector=self.params.get("tone_selector"),
+                octave_spread=self.params.get("octave_spread"),
+                rhythm_spec=self.params.get("rhythm_spec"),
             )
         else:
             self.pattern = Pattern(name="empty", steps=[], pitch_mode="absolute")
