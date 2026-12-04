@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 from ..live import LiveArp
 from ..progression import PRESETS, get
 from ..theory import note_name
+from ..treatments import RHYTHM_PRESETS
 from .widgets import NoteGrid, Piano
 
 
@@ -196,6 +197,24 @@ class MainWindow(QMainWindow):
         self.octmod_combo = self._combo(["off", "-2", "-1", "+1", "+2"], 0, "octave_mode")
         mf.addRow("Octave", self.octmod_combo)
         self._slider_row(mf, "Octave amount", 0, 100, 0, "octave_amount", 0.01, "{:.2f}")
+
+        # mjau treatments
+        self.tone_combo = self._combo(
+            ["all", "root", "no_fifth", "root_5", "shell", "top_tones"],
+            "all", "tone_selector")
+        mf.addRow("Tones", self.tone_combo)
+        self.spread_combo = self._combo(
+            ["linear", "octave_up", "root_bass", "expanding", "converging"],
+            "linear", "octave_spread")
+        mf.addRow("Octave spread", self.spread_combo)
+        self.rhythm_combo = QComboBox()
+        self.rhythm_combo.addItem("Off", "")
+        for name, spec in RHYTHM_PRESETS.items():
+            self.rhythm_combo.addItem(name, spec)
+        self.rhythm_combo.currentIndexChanged.connect(
+            lambda _: self.arp.set_param("rhythm_spec", self.rhythm_combo.currentData()))
+        mf.addRow("Rhythm pattern", self.rhythm_combo)
+
         seed_btn = QPushButton("New Seed")
         seed_btn.clicked.connect(self._new_mod_seed)
         mf.addRow(seed_btn)
@@ -391,6 +410,10 @@ class MainWindow(QMainWindow):
         self.bpm_spin.setValue(int(p.get("bpm")))
         self.seed_spin.setValue(int(p.get("seed")))
         self.hold_combo.setCurrentText(p.get("hold_mode"))
+        self.tone_combo.setCurrentText(p.get("tone_selector"))
+        self.spread_combo.setCurrentText(p.get("octave_spread"))
+        idx = self.rhythm_combo.findData(p.get("rhythm_spec"))
+        self.rhythm_combo.setCurrentIndex(idx if idx >= 0 else 0)
 
     def _on_tick(self) -> None:
         self.arp.tick()
