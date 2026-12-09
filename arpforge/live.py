@@ -77,6 +77,12 @@ class LiveArp:
         p(Parameter("hold_mode", "none",
                     choices=["none", "hold_all", "latch", "chord", "toggle"]))
 
+        # performance macros (one knob -> several linked parameters)
+        from .macros import MacroBank, standard_macros
+        self.macros = MacroBank().bind(self)
+        for m in standard_macros():
+            self.macros.add(m)
+
         self.down: set[int] = set()   # keys physically held
         self.held: set[int] = set()   # notes the arp plays
         self.pattern: Pattern = Pattern(name="empty", steps=[],
