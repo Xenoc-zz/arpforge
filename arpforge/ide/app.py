@@ -319,7 +319,13 @@ class MainWindow(QMainWindow):
             if self._midi_in is not None:
                 self._midi_in.close()
                 self._midi_in = None
-            self.statusBar().showMessage("MIDI in off")
+            # restore the direct keyboard->synth link we dropped when turning on
+            try:
+                from ..midi import connect_alsa
+                src, dst = connect_alsa("MPK261 Port A", "FLUID Synth")
+                self.statusBar().showMessage(f"MIDI in off (restored {src} -> {dst})")
+            except Exception:  # noqa: BLE001
+                self.statusBar().showMessage("MIDI in off (FluidSynth not running)")
 
     def _on_step_edited(self, idx, step) -> None:
         self.arp.edit_step(idx, step)
