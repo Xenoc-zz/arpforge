@@ -94,6 +94,7 @@ class LiveArp:
         self._prog_idx = -1
         self._step_index = 0
         self.last_note: int | None = None
+        self.last_cc: int | None = None
         self._sounding: dict[int, int] = {}        # note -> note-off tick
         self._pending_onsets: list[tuple] = []     # (on_tick, note, vel, dur)
         self._learn_targets: list[str] = []
@@ -160,6 +161,7 @@ class LiveArp:
         self._refresh()
 
     def on_cc(self, cc: int, value: int) -> None:
+        self.last_cc = cc
         if self._learn_macro is not None:
             self.macros.learn(self._learn_macro, cc)
             self._learn_macro = None

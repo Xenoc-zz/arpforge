@@ -63,6 +63,7 @@ class MainWindow(QMainWindow):
         self._last_shown_note = None
         self._last_shown_step = -1
         self._last_shown_held = None
+        self._last_cc = None
 
         self.piano.noteOn.connect(self.arp.note_on)
         self.piano.noteOff.connect(self.arp.note_off)
@@ -432,6 +433,10 @@ class MainWindow(QMainWindow):
 
     def _on_tick(self) -> None:
         self.arp.tick()
+        cc = self.arp.last_cc
+        if cc is not None and cc != self._last_cc:
+            self._last_cc = cc
+            self.controller.on_cc(cc)
         # Minimal GUI updates: only touch a widget when its value actually
         # changed, so the 60 Hz timer doesn't hammer Qt with no-op repaints.
         note = self.arp.last_note
