@@ -97,6 +97,7 @@ class LiveArp:
         self._sounding: dict[int, int] = {}        # note -> note-off tick
         self._pending_onsets: list[tuple] = []     # (on_tick, note, vel, dur)
         self._learn_targets: list[str] = []
+        self._learn_macro: str | None = None
         self._last_tick = 0
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -108,6 +109,11 @@ class LiveArp:
     def learn(self, param: str) -> None:
         if param in self.params.params:
             self._learn_targets.append(param)
+
+    def learn_macro(self, name: str) -> None:
+        """Bind the next incoming CC to the named macro."""
+        if name in self.macros.macros:
+            self._learn_macro = name
 
     def note_on(self, note: int) -> None:
         mode = self.params.get("hold_mode")
@@ -154,11 +160,17 @@ class LiveArp:
         self._refresh()
 
     def on_cc(self, cc: int, value: int) -> None:
+        if self._learn_macro is not None:
+            self.macros.learn(self._learn_macro, cc)
+            self._learn_macro = None
+            if self.mappings_path:
+                self.save_mappings(self.mappings_path)
         if self._learn_targets:
             self.params.learn(self._learn_targets.pop(0), cc)
             if self.mappings_path:
                 self.save_mappings(self.mappings_path)
         changed = self.params.on_cc(cc, value)
+        changed += self.macros.on_cc(cc, value)
         if _REGEN & set(changed):
             self._refresh()
         if "bpm" in changed and isinstance(self._clock, TempoClock):
@@ -372,14 +384,26 @@ class LiveArp:
     def save_mappings(self, path: str) -> None:
         path = os.path.expanduser(path)
         os.makedirs(os.path.dirname(path), exist_ok=True)
+        data = {
+            "params": self.params.bindings(),
+            "macros": {n: m.cc for n, m in self.macros.macros.items()
+                       if m.cc is not None},
+        }
         with open(path, "w") as f:
-            json.dump(self.params.bindings(), f, indent=2)
+            json.dump(data, f, indent=2)
 
     def load_mappings(self, path: str) -> None:
         path = os.path.expanduser(path)
         if os.path.exists(path):
             with open(path) as f:
-                self.params.set_bindings(json.load(f))
+                data = json.load(f)
+            if isinstance(data, dict) and "params" in data:
+                self.params.set_bindings(data.get("params", {}))
+                for n, cc in data.get("macros", {}).items():
+                    if n in self.macros.macros:
+                        self.macros.macros[n].cc = cc
+            else:  # legacy format: {param_name: cc}
+                self.params.set_bindings(data)
 
     # --- patch (save/load everything) ------------------------------------
     def save_patch(self, path: str) -> None:

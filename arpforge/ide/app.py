@@ -17,6 +17,7 @@ from ..live import LiveArp
 from ..progression import PRESETS, get
 from ..theory import note_name
 from ..treatments import RHYTHM_PRESETS
+from .controller import ControllerPanel
 from .widgets import NoteGrid, Piano
 
 
@@ -69,6 +70,7 @@ class MainWindow(QMainWindow):
 
         self._build_central()
         self._build_params()
+        self._build_controller()
         self._build_toolbar()
         self.statusBar().addWidget(self.held_label)
 
@@ -222,6 +224,13 @@ class MainWindow(QMainWindow):
 
         outer.addStretch(1)
         dock.setWidget(panel)
+        self.addDockWidget(Qt.RightDockWidgetArea, dock)
+
+    def _build_controller(self) -> None:
+        """The performance surface (macros + key params, MIDI-learnable)."""
+        self.controller = ControllerPanel(self.arp)
+        dock = QDockWidget("Perform", self)
+        dock.setWidget(self.controller)
         self.addDockWidget(Qt.RightDockWidgetArea, dock)
 
     # --- param widget helpers --------------------------------------------
@@ -444,6 +453,8 @@ class MainWindow(QMainWindow):
             self._last_shown_held = held_key
             held = "  ".join(note_name(n) for n in held_key)
             self.held_label.setText("Held: " + (held or "(none)"))
+
+        self.controller.sync()
 
     def closeEvent(self, event) -> None:
         self.timer.stop()
