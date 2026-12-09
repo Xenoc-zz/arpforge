@@ -289,7 +289,7 @@ class MainWindow(QMainWindow):
 
     def _toggle_midi_in(self, on: bool) -> None:
         if on:
-            from ..midi import MidiIn, connect_pipewire, disconnect_pipewire
+            from ..midi import MidiIn, connect_alsa, disconnect_alsa
             import time
             try:
                 self._midi_in = MidiIn("ArpForge In", virtual=True)
@@ -298,7 +298,7 @@ class MainWindow(QMainWindow):
                 src = dst = None
                 for _ in range(30):  # retry ~3s for the port to appear
                     try:
-                        src, dst = connect_pipewire("MPK261", "ArpForge In")
+                        src, dst = connect_alsa("MPK261 Port A", "ArpForge In")
                         break
                     except RuntimeError:
                         time.sleep(0.1)
@@ -308,7 +308,7 @@ class MainWindow(QMainWindow):
                     self.statusBar().showMessage("MIDI in open, MPK261 not linked")
                 # avoid double notes: drop the direct MPK261 -> FluidSynth link
                 # so the arp is the (only) sound source for the keyboard.
-                if disconnect_pipewire("MPK261", "FLUID Synth"):
+                if disconnect_alsa("MPK261 Port A", "FLUID Synth"):
                     self.statusBar().showMessage(
                         "MIDI in ready (dropped direct MPK261->FluidSynth)")
             except Exception as e:  # noqa: BLE001
@@ -362,14 +362,14 @@ class MainWindow(QMainWindow):
 
     def _toggle_sound(self, on: bool) -> None:
         if on:
-            from ..midi import MidiOut, connect_pipewire
+            from ..midi import MidiOut, connect_alsa
             try:
                 self._midi = MidiOut("ArpForge")
                 self.arp.midi_out = self._midi
                 self.statusBar().showMessage("MIDI port 'ArpForge' open")
                 for target in ("fluid", "synth", "carla", "ardour", "lmms"):
                     try:
-                        src, dst = connect_pipewire("ArpForge", target)
+                        src, dst = connect_alsa("RtMidiOut", target)
                         self.statusBar().showMessage(f"connected {src} -> {dst}")
                         break
                     except RuntimeError:

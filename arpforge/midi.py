@@ -6,6 +6,7 @@ Linux-only).
 """
 from __future__ import annotations
 
+import re
 import subprocess
 
 from .events import ControlChange, Event, NoteOff, NoteOn
@@ -120,4 +121,51 @@ def disconnect_pipewire(source_substr: str, target_substr: str) -> bool:
     if not src or not dst:
         return False
     subprocess.run(["pw-link", "-d", src, dst], capture_output=True)
+    return True
+
+
+# --- direct ALSA sequencer routing (bypasses PipeWire's MIDI bridge) --------
+
+def _alsa_ports() -> list[tuple[str, str, str]]:
+    """Parse ``aconnect -l`` into ``[(client, port, "client_name port_name")]``."""
+    out = subprocess.run(["aconnect", "-l"], capture_output=True,
+                         text=True, check=True).stdout
+    client = cname = None
+    ports: list[tuple[str, str, str]] = []
+    for line in out.splitlines():
+        m = re.match(r"^client (\d+): '([^']*)'", line)
+        if m:
+            client, cname = m.group(1), m.group(2)
+            continue
+        p = re.match(r"^\s+(\d+)\s+'([^']*)'", line)
+        if p and client:
+            ports.append((client, p.group(1), f"{cname} {p.group(2)}"))
+    return ports
+
+
+def _alsa_find(needle: str, ports) -> str:
+    for client, port, name in ports:
+        if needle.lower() in name.lower():
+            return f"{client}:{port}"
+    raise RuntimeError(f"no ALSA port matching {needle!r}")
+
+
+def connect_alsa(source_substr: str, target_substr: str) -> tuple[str, str]:
+    """Connect two ALSA sequencer ports by name substring (direct, no PipeWire)."""
+    ports = _alsa_ports()
+    src = _alsa_find(source_substr, ports)
+    dst = _alsa_find(target_substr, ports)
+    subprocess.run(["aconnect", src, dst], check=True)
+    return src, dst
+
+
+def disconnect_alsa(source_substr: str, target_substr: str) -> bool:
+    """Disconnect two ALSA sequencer ports by name substring (best-effort)."""
+    try:
+        ports = _alsa_ports()
+        src = _alsa_find(source_substr, ports)
+        dst = _alsa_find(target_substr, ports)
+    except RuntimeError:
+        return False
+    subprocess.run(["aconnect", "-x", src, dst])
     return True
