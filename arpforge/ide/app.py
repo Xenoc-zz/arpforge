@@ -55,7 +55,7 @@ class MainWindow(QMainWindow):
         self.legend = QLabel("● Anchor (blue)   ● Movement (orange)   — empty")
         self.legend.setAlignment(Qt.AlignCenter)
         self.legend.setStyleSheet("color: #9aa0a8;")
-        self.piano = Piano(start_note=45, octaves=2)
+        self.piano = Piano(start_note=36, octaves=5)
         self.held_label = QLabel("Held: (none)")
         self._midi = None
         self._midi_in = None

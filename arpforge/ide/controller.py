@@ -36,6 +36,10 @@ class ControllerPanel(QWidget):
             v.addLayout(self._range_row(m.name, 0.0, 1.0, is_macro=True,
                                         value=m.value, fmt="{:.2f}"))
 
+        v.addWidget(self._section("HOLD"))
+        v.addLayout(self._choice_row("hold_mode",
+                                     ["none", "hold_all", "latch", "chord", "toggle"]))
+
         v.addWidget(self._section("PATTERN"))
         v.addLayout(self._choice_row("shape", ["up", "down", "up-down",
                                                "down-up", "random"]))

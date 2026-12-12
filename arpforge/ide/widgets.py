@@ -40,7 +40,7 @@ class Piano(QWidget):
         self.start_note = start_note
         self.octaves = octaves
         self.held: set[int] = set()
-        self.setMinimumHeight(150)
+        self.setMinimumHeight(55)
 
     def _note_range(self):
         return range(self.start_note, self.start_note + self.octaves * 12)
@@ -130,7 +130,7 @@ class NoteGrid(QWidget):
         self._playhead.setStyleSheet(
             "border: 2px solid #ffffff; background-color: rgba(255,255,255,40);")
         self.setStyleSheet("background-color: #15171c;")
-        self.setMinimumHeight(110)
+        self.setMinimumHeight(70)
 
     def set_pattern(self, steps) -> None:
         """Set the step content (rebuilds cells; call when the pattern changes)."""
