@@ -353,7 +353,7 @@ class MainWindow(QMainWindow):
 
     def _toggle_midi_in(self, on: bool) -> None:
         if on:
-            from ..midi import MidiIn, connect_alsa, disconnect_alsa
+            from ..midi import MidiIn, connect_alsa, disconnect_alsa_all
             import time
             try:
                 self._midi_in = MidiIn("ArpForge In", virtual=True)
@@ -370,11 +370,14 @@ class MainWindow(QMainWindow):
                     self.statusBar().showMessage(f"MIDI in: {src} -> {dst}")
                 else:
                     self.statusBar().showMessage("MIDI in open, MPK261 not linked")
-                # avoid double notes: drop the direct MPK261 -> FluidSynth link
-                # so the arp is the (only) sound source for the keyboard.
-                if disconnect_alsa("MPK261 Port A", "FLUID Synth"):
+                # avoid double notes: drop the direct MPK261 -> synth links so
+                # the arp is the ONLY sound source for the keyboard.
+                dropped = [s for s in ("FLUID Synth", "Helm", "Surge")
+                           if disconnect_alsa_all("MPK261 Port A", s)]
+                if dropped:
                     self.statusBar().showMessage(
-                        "MIDI in ready (dropped direct MPK261->FluidSynth)")
+                        "MIDI in ready (dropped direct MPK261->"
+                        + ", ".join(dropped) + ")")
             except Exception as e:  # noqa: BLE001
                 self.statusBar().showMessage(f"MIDI in error: {e}")
                 self.midi_in_btn.setChecked(False)
@@ -386,10 +389,16 @@ class MainWindow(QMainWindow):
             # restore the direct keyboard->synth link we dropped when turning on
             try:
                 from ..midi import connect_alsa
-                src, dst = connect_alsa("MPK261 Port A", "FLUID Synth")
-                self.statusBar().showMessage(f"MIDI in off (restored {src} -> {dst})")
+                for synth in ("Helm", "FLUID Synth"):
+                    try:
+                        src, dst = connect_alsa("MPK261 Port A", synth)
+                        self.statusBar().showMessage(
+                            f"MIDI in off (restored {src} -> {dst})")
+                        break
+                    except RuntimeError:
+                        continue
             except Exception:  # noqa: BLE001
-                self.statusBar().showMessage("MIDI in off (FluidSynth not running)")
+                self.statusBar().showMessage("MIDI in off (no synth running)")
 
     def _on_step_edited(self, idx, step) -> None:
         self.arp.edit_step(idx, step)

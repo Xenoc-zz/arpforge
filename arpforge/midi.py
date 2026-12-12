@@ -169,3 +169,24 @@ def disconnect_alsa(source_substr: str, target_substr: str) -> bool:
         return False
     subprocess.run(["aconnect", "-x", src, dst])
     return True
+
+
+def disconnect_alsa_all(source_substr: str, target_substr: str) -> bool:
+    """Disconnect ``source`` from *every* port matching ``target``.
+
+    Multi-port synths (e.g. Helm) create one input per MIDI device, so the
+    single-port :func:`disconnect_alsa` misses the actual link. This cuts the
+    source from all of them. Returns True if any matching target was found.
+    """
+    ports = _alsa_ports()
+    try:
+        src = _alsa_find(source_substr, ports)
+    except RuntimeError:
+        return False
+    found = False
+    for client, port, name in ports:
+        if target_substr.lower() in name.lower():
+            subprocess.run(["aconnect", "-x", src, f"{client}:{port}"],
+                           capture_output=True)
+            found = True
+    return found
