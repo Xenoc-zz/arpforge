@@ -69,10 +69,9 @@ class MainWindow(QMainWindow):
         self.piano.noteOff.connect(self.arp.note_off)
         self.note_grid.stepEdited.connect(self._on_step_edited)
 
-        self._build_central()
         self._build_params()
         self._build_controller()
-        self._build_toolbar()
+        self._build_central()
         self.statusBar().addWidget(self.held_label)
 
         self.timer = QTimer(self)
@@ -80,56 +79,73 @@ class MainWindow(QMainWindow):
         self.timer.timeout.connect(self._on_tick)
 
     # --- layout -----------------------------------------------------------
-    def _build_toolbar(self) -> None:
-        tb = QToolBar("Transport")
-        tb.setMovable(False)
-        self.addToolBar(tb)
-        self.play_action = QAction("▶ Play", self)
-        self.play_action.setCheckable(True)
-        self.play_action.toggled.connect(self._toggle_play)
-        tb.addAction(self.play_action)
-        tb.addSeparator()
-        clear = QAction("Clear", self)
-        clear.triggered.connect(self._clear)
-        tb.addAction(clear)
-        rnd = QAction("🎲 Randomize", self)
-        rnd.triggered.connect(self._randomize)
-        tb.addAction(rnd)
-        tb.addSeparator()
-        self.sound_action = QAction("🔊 Sound", self)
-        self.sound_action.setCheckable(True)
-        self.sound_action.toggled.connect(self._toggle_sound)
-        tb.addAction(self.sound_action)
-        self.midi_in_action = QAction("🎹 MIDI In", self)
-        self.midi_in_action.setCheckable(True)
-        self.midi_in_action.toggled.connect(self._toggle_midi_in)
-        tb.addAction(self.midi_in_action)
-        save = QAction("💾 Save", self)
-        save.triggered.connect(self._save)
-        tb.addAction(save)
-        load = QAction("📂 Load", self)
-        load.triggered.connect(self._load)
-        tb.addAction(load)
-        tb.addSeparator()
-        self.manual_action = QAction("✏️ Manual", self)
-        self.manual_action.setCheckable(True)
-        self.manual_action.toggled.connect(self._toggle_manual)
-        tb.addAction(self.manual_action)
+    def _build_transport_row(self):
+        h = QHBoxLayout()
+        h.setSpacing(4)
+        self.play_btn = QPushButton("▶ Play")
+        self.play_btn.setCheckable(True)
+        self.play_btn.toggled.connect(self._toggle_play)
+        h.addWidget(self.play_btn)
+        clear_btn = QPushButton("Clear")
+        clear_btn.clicked.connect(self._clear)
+        h.addWidget(clear_btn)
+        rnd_btn = QPushButton("🎲 Randomize")
+        rnd_btn.clicked.connect(self._randomize)
+        h.addWidget(rnd_btn)
+        self.sound_btn = QPushButton("🔊 Sound")
+        self.sound_btn.setCheckable(True)
+        self.sound_btn.toggled.connect(self._toggle_sound)
+        h.addWidget(self.sound_btn)
+        self.midi_in_btn = QPushButton("🎹 MIDI In")
+        self.midi_in_btn.setCheckable(True)
+        self.midi_in_btn.toggled.connect(self._toggle_midi_in)
+        h.addWidget(self.midi_in_btn)
+        save_btn = QPushButton("💾")
+        save_btn.clicked.connect(self._save)
+        h.addWidget(save_btn)
+        load_btn = QPushButton("📂")
+        load_btn.clicked.connect(self._load)
+        h.addWidget(load_btn)
+        self.manual_btn = QPushButton("✏️ Manual")
+        self.manual_btn.setCheckable(True)
+        self.manual_btn.toggled.connect(self._toggle_manual)
+        h.addWidget(self.manual_btn)
+        h.addStretch(1)
+        return h
 
     def _build_central(self) -> None:
         central = QWidget()
-        v = QVBoxLayout(central)
-        v.addWidget(self.now_label)
-        v.addWidget(self.note_grid)
-        v.addWidget(self.legend)
-        v.addWidget(self.piano)
+        outer = QVBoxLayout(central)
+        outer.setContentsMargins(6, 6, 6, 6)
+        outer.setSpacing(4)
+
+        outer.addWidget(self.now_label)
+
+        # controls area (top, ~80%): performance + studio panels side by side
+        controls = QHBoxLayout()
+        controls.setSpacing(6)
+        controls.addWidget(self.controller, 1)
+        controls.addWidget(self.params_panel, 1)
+        outer.addLayout(controls, 4)
+
+        # bottom: transport + keyboard (left) | note grid / animation (right)
+        bottom = QHBoxLayout()
+        bottom.setSpacing(6)
+        left = QVBoxLayout()
+        left.setSpacing(4)
+        left.addLayout(self._build_transport_row())
+        left.addWidget(self.piano, 1)
+        bottom.addLayout(left, 4)
+        bottom.addWidget(self.note_grid, 1)
+        outer.addLayout(bottom, 1)
+
         self.setCentralWidget(central)
 
     def _build_params(self) -> None:
-        dock = QDockWidget("Parameters", self)
-        dock.setFeatures(QDockWidget.DockWidgetMovable)
         panel = QWidget()
         outer = QVBoxLayout(panel)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(6)
 
         anchor = QGroupBox("Anchor")
         af = QFormLayout(anchor)
@@ -224,19 +240,11 @@ class MainWindow(QMainWindow):
         outer.addWidget(mod)
 
         outer.addStretch(1)
-        dock.setWidget(panel)
-        self.addDockWidget(Qt.RightDockWidgetArea, dock)
-        self.params_dock = dock
+        self.params_panel = panel
 
     def _build_controller(self) -> None:
         """The performance surface (macros + params, MIDI-learnable)."""
         self.controller = ControllerPanel(self.arp)
-        dock = QDockWidget("Perform", self)
-        dock.setWidget(self.controller)
-        self.addDockWidget(Qt.RightDockWidgetArea, dock)
-        # share the right-side space as tabs (smaller screens)
-        if hasattr(self, "params_dock"):
-            self.tabifyDockWidget(self.params_dock, dock)
 
     # --- param widget helpers --------------------------------------------
     def _slider_row(self, form, label, lo, hi, value, param, scale, fmt):
@@ -327,7 +335,7 @@ class MainWindow(QMainWindow):
                         "MIDI in ready (dropped direct MPK261->FluidSynth)")
             except Exception as e:  # noqa: BLE001
                 self.statusBar().showMessage(f"MIDI in error: {e}")
-                self.midi_in_action.setChecked(False)
+                self.midi_in_btn.setChecked(False)
         else:
             self.arp.midi_in = None
             if self._midi_in is not None:
@@ -346,7 +354,7 @@ class MainWindow(QMainWindow):
         self.note_grid.set_pattern(self.arp.pattern.steps)
         self.note_grid.set_active(self.arp.step_index)
         self._last_pattern_id = None
-        self.manual_action.setChecked(True)
+        self.manual_btn.setChecked(True)
 
     def _toggle_manual(self, on: bool) -> None:
         self.arp.set_manual(on)
@@ -408,7 +416,7 @@ class MainWindow(QMainWindow):
                         continue
             except Exception as e:  # noqa: BLE001
                 self.statusBar().showMessage(f"MIDI error: {e}")
-                self.sound_action.setChecked(False)
+                self.sound_btn.setChecked(False)
         else:
             self.arp.midi_out = None
             if self._midi is not None:
@@ -523,7 +531,7 @@ def main(argv=None) -> int:
             win.piano.held.add(n)
             arp.note_on(n)
         win.piano.update()
-        win.play_action.setChecked(True)
+        win.play_btn.setChecked(True)
 
         def _shot():
             import gc
