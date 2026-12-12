@@ -86,6 +86,7 @@ class MainWindow(QMainWindow):
         self.timer = QTimer(self)
         self.timer.setInterval(16)
         self.timer.timeout.connect(self._on_tick)
+        self.timer.start()   # always poll MIDI input (piano reflects MPK261)
 
         # autosave: persist state every few seconds + on close
         self._autosave = QTimer(self)
@@ -334,9 +335,7 @@ class MainWindow(QMainWindow):
         self._playing = playing
         if playing:
             self.arp.reset()
-            self.timer.start()
         else:
-            self.timer.stop()
             self.arp.release_all()
 
     def _clear(self) -> None:
@@ -450,7 +449,7 @@ class MainWindow(QMainWindow):
                 self._midi = MidiOut("ArpForge")
                 self.arp.midi_out = self._midi
                 self.statusBar().showMessage("MIDI port 'ArpForge' open")
-                for target in ("fluid", "synth", "carla", "ardour", "lmms"):
+                for target in ("helm", "fluid", "synth", "carla", "ardour", "lmms"):
                     try:
                         src, dst = connect_alsa("RtMidiOut", target)
                         self.statusBar().showMessage(f"connected {src} -> {dst}")
@@ -532,7 +531,10 @@ class MainWindow(QMainWindow):
             pass
 
     def _on_tick(self) -> None:
-        self.arp.tick()
+        if self._playing:
+            self.arp.tick()
+        else:
+            self.arp.poll_input()
         cc = self.arp.last_cc
         if cc is not None and cc != self._last_cc:
             self._last_cc = cc

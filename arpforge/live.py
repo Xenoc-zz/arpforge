@@ -308,16 +308,25 @@ class LiveArp:
     def _step_ticks(self) -> int:
         return subdivision_ticks(self.params.get("rate"))
 
+    def poll_input(self) -> None:
+        """Poll pending MIDI input and apply it (no clock advance, no output).
+
+        Used so the GUI can capture held notes / light the piano even while
+        the transport is stopped (MIDI input must not depend on Play running).
+        """
+        if self.midi_in is None:
+            return
+        for kind, data in self.midi_in.poll():
+            if kind == "note_on":
+                note, vel = data
+                self.note_off(note) if vel == 0 else self.note_on(note)
+            elif kind == "note_off":
+                self.note_off(data[0])
+            elif kind == "cc":
+                self.on_cc(*data)
+
     def tick(self) -> None:
-        if self.midi_in is not None:
-            for kind, data in self.midi_in.poll():
-                if kind == "note_on":
-                    note, vel = data
-                    self.note_off(note) if vel == 0 else self.note_on(note)
-                elif kind == "note_off":
-                    self.note_off(data[0])
-                elif kind == "cc":
-                    self.on_cc(*data)
+        self.poll_input()
 
         now_tick = self._clock.ticks()
         step_ticks = self._step_ticks()
