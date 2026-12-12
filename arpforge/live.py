@@ -26,6 +26,7 @@ from .parameters import Parameter, ParameterBank
 from .pattern import Pattern
 
 DEFAULT_MAPPINGS = "~/.config/arpforge/mappings.json"
+DEFAULT_STATE = "~/.config/arpforge/state.json"
 
 # params whose change requires regenerating the pattern (vs. applied live)
 _REGEN = {"steps", "anchor_pattern", "anchor_notes", "shape", "density",
@@ -453,3 +454,55 @@ class LiveArp:
         if isinstance(self._clock, TempoClock):
             self._clock.bpm = self.params.get("bpm")
         self._refresh()
+
+    # --- state (autosave everything) -------------------------------------
+    def save_state(self, path: str | None = None) -> str:
+        """Persist every tweakable to JSON (params, macros, progression, manual
+        pattern). ``path`` defaults to ``~/.config/arpforge/state.json``."""
+        from dataclasses import asdict
+        path = os.path.expanduser(path or DEFAULT_STATE)
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        data = {
+            "root": self.root,
+            "scale": self.scale,
+            "params": self.params.snapshot(),
+            "macros": self.macros.snapshot(),
+            "progression": [list(c) for c in self.progression],
+            "bars_per_chord": self.bars_per_chord,
+            "progression_on": self.progression_on,
+            "progression_cc": self.progression_cc,
+            "manual": self.manual,
+            "manual_pattern": ([asdict(s) for s in self.pattern.steps]
+                               if self.manual else None),
+        }
+        with open(path, "w") as f:
+            json.dump(data, f, indent=2)
+        return path
+
+    def load_state(self, path: str | None = None) -> bool:
+        """Restore a previously-saved state. Returns True if one was loaded."""
+        from .pattern import Step
+        path = os.path.expanduser(path or DEFAULT_STATE)
+        if not os.path.exists(path):
+            return False
+        with open(path) as f:
+            data = json.load(f)
+        self.root = data.get("root", self.root)
+        self.scale = data.get("scale", self.scale)
+        self.params.restore(data.get("params", {}))
+        self.macros.restore(data.get("macros", {}))
+        self.progression = [tuple(c) for c in data.get("progression", [])]
+        self.bars_per_chord = data.get("bars_per_chord", 1)
+        self.progression_on = data.get("progression_on", False)
+        self.progression_cc = data.get("progression_cc")
+        self.manual = bool(data.get("manual", False))
+        mp = data.get("manual_pattern")
+        self._prog_idx = -1
+        if isinstance(self._clock, TempoClock):
+            self._clock.bpm = self.params.get("bpm")
+        if self.manual and mp:
+            self.pattern = Pattern(name="manual", pitch_mode="absolute",
+                                   steps=[Step(**d) for d in mp])
+        else:
+            self._refresh()
+        return True

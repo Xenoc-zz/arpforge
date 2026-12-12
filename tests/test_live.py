@@ -127,5 +127,50 @@ class TestLiveScheduler(unittest.TestCase):
         self.assertEqual([e for e in sink.events if isinstance(e, NoteOn)], [])
 
 
+class TestLiveStateRoundTrip(unittest.TestCase):
+    """Autosave state: save everything, load into a fresh arp, compare."""
+
+    def test_round_trip_preserves_everything(self):
+        import os
+        import tempfile
+        arp = LiveArp(root=57, scale="natural_minor")
+        arp.set_param("density", 0.42)
+        arp.set_param("hold_mode", "latch")
+        arp.set_param("shape", "down-up")
+        arp.set_param("bpm", 96)
+        arp.macros.set("Tension", 0.77)
+        arp.set_progression([(57, 60, 64)], bars_per_chord=2)
+        arp.progression_on = True
+        arp.params.learn("gate", 21)
+        arp.macros.learn("Density", 22)
+        arp.set_manual(True)
+        arp.edit_step(1, Step(pitch=72, role="anchor"))
+
+        path = tempfile.mktemp(suffix=".json")
+        try:
+            arp.save_state(path)
+            arp2 = LiveArp(root=48, scale="major")
+            self.assertTrue(arp2.load_state(path))
+            self.assertEqual(arp2.root, 57)
+            self.assertEqual(arp2.scale, "natural_minor")
+            self.assertEqual(arp2.params.get("hold_mode"), "latch")
+            self.assertEqual(arp2.params.get("shape"), "down-up")
+            self.assertEqual(arp2.params.get("bpm"), 96)
+            self.assertAlmostEqual(arp2.macros.macros["Tension"].value, 0.77)
+            self.assertEqual(arp2.progression, [(57, 60, 64)])
+            self.assertEqual(arp2.bars_per_chord, 2)
+            self.assertTrue(arp2.progression_on)
+            self.assertEqual(arp2.params["gate"].cc, 21)
+            self.assertEqual(arp2.macros.macros["Density"].cc, 22)
+            self.assertTrue(arp2.manual)
+            self.assertEqual(arp2.pattern.steps[1].pitch, 72)
+        finally:
+            os.remove(path)
+
+    def test_load_missing_returns_false(self):
+        arp = LiveArp()
+        self.assertFalse(arp.load_state("/nonexistent/arpforge-state.json"))
+
+
 if __name__ == "__main__":
     unittest.main()

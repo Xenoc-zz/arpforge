@@ -6,11 +6,10 @@ import random
 import sys
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDockWidget, QFileDialog, QFormLayout,
-    QGroupBox, QHBoxLayout, QLabel, QMainWindow, QPushButton, QSlider, QSpinBox,
-    QToolBar, QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout,
+    QGroupBox, QHBoxLayout, QLabel, QMainWindow, QPushButton, QScrollArea,
+    QSlider, QSpinBox, QVBoxLayout, QWidget,
 )
 
 from ..live import LiveArp
@@ -48,13 +47,11 @@ class MainWindow(QMainWindow):
         )
 
         self.now_label = QLabel("—")
-        self.now_label.setAlignment(Qt.AlignCenter)
+        self.now_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.now_label.setMinimumWidth(52)
         self.now_label.setStyleSheet(
-            "font-size: 44px; font-weight: bold; color: #00d1b2;")
+            "font-size: 16px; font-weight: bold; color: #00d1b2;")
         self.note_grid = NoteGrid()
-        self.legend = QLabel("● Anchor (blue)   ● Movement (orange)   — empty")
-        self.legend.setAlignment(Qt.AlignCenter)
-        self.legend.setStyleSheet("color: #9aa0a8;")
         self.piano = Piano(start_note=36, octaves=5)
         self.held_label = QLabel("Held: (none)")
         self._midi = None
@@ -64,6 +61,9 @@ class MainWindow(QMainWindow):
         self._last_shown_step = -1
         self._last_shown_held = None
         self._last_cc = None
+        self._sliders: dict = {}
+        self._combos: dict = {}
+        self._spins: dict = {}
 
         self.piano.noteOn.connect(self.arp.note_on)
         self.piano.noteOff.connect(self.arp.note_off)
@@ -77,6 +77,12 @@ class MainWindow(QMainWindow):
         self.timer = QTimer(self)
         self.timer.setInterval(16)
         self.timer.timeout.connect(self._on_tick)
+
+        # autosave: persist state every few seconds + on close
+        self._autosave = QTimer(self)
+        self._autosave.setInterval(5000)
+        self._autosave.timeout.connect(self._save_state)
+        self._autosave.start()
 
     # --- layout -----------------------------------------------------------
     def _build_transport_row(self):
@@ -111,6 +117,7 @@ class MainWindow(QMainWindow):
         self.manual_btn.toggled.connect(self._toggle_manual)
         h.addWidget(self.manual_btn)
         h.addStretch(1)
+        h.addWidget(self.now_label)
         return h
 
     def _build_central(self) -> None:
@@ -119,14 +126,12 @@ class MainWindow(QMainWindow):
         outer.setContentsMargins(6, 6, 6, 6)
         outer.setSpacing(4)
 
-        outer.addWidget(self.now_label)
-
         # controls area (top, ~80%): performance + studio panels side by side
         controls = QHBoxLayout()
         controls.setSpacing(6)
-        controls.addWidget(self.controller, 1)
-        controls.addWidget(self.params_panel, 1)
-        outer.addLayout(controls, 4)
+        controls.addWidget(self._scroll(self.controller), 1)
+        controls.addWidget(self._scroll(self.params_panel), 1)
+        outer.addLayout(controls, 1)
 
         # bottom: transport + keyboard (left) | note grid / animation (right)
         bottom = QHBoxLayout()
@@ -134,12 +139,20 @@ class MainWindow(QMainWindow):
         left = QVBoxLayout()
         left.setSpacing(4)
         left.addLayout(self._build_transport_row())
-        left.addWidget(self.piano, 1)
+        left.addWidget(self.piano)
         bottom.addLayout(left, 4)
         bottom.addWidget(self.note_grid, 1)
-        outer.addLayout(bottom, 1)
+        outer.addLayout(bottom, 0)
 
         self.setCentralWidget(central)
+
+    @staticmethod
+    def _scroll(w: QWidget) -> QScrollArea:
+        sa = QScrollArea()
+        sa.setWidgetResizable(True)
+        sa.setFrameShape(QScrollArea.Shape.NoFrame)
+        sa.setWidget(w)
+        return sa
 
     def _build_params(self) -> None:
         panel = QWidget()
@@ -150,58 +163,61 @@ class MainWindow(QMainWindow):
         anchor = QGroupBox("Anchor")
         af = QFormLayout(anchor)
         self.anchor_on = QCheckBox("enabled")
-        self.anchor_on.setChecked(True)
+        self.anchor_on.setChecked(bool(self.arp.params.get("anchor_on")))
         self.anchor_on.toggled.connect(
             lambda v: self.arp.set_param("anchor_on", v))
         af.addRow(self.anchor_on)
-        self._slider_row(af, "Pattern", 0, 63, 8, "anchor_pattern", 1, "{:.0f}")
-        self.anchor_notes = self._combo([1, 2, 3], 1, "anchor_notes")
+        self._slider_row(af, "Pattern", 0, 63, "anchor_pattern", 1, "{:.0f}")
+        self.anchor_notes = self._combo([1, 2, 3], "anchor_notes")
         af.addRow("Notes", self.anchor_notes)
         outer.addWidget(anchor)
 
         mov = QGroupBox("Movement")
         mf = QFormLayout(mov)
-        self.shape_combo = self._combo(["up", "down", "up-down", "down-up", "random"],
-                                       0, "shape")
+        self.shape_combo = self._combo(
+            ["up", "down", "up-down", "down-up", "random"], "shape")
         mf.addRow("Shape", self.shape_combo)
-        self._slider_row(mf, "Density", 0, 100, 60, "density", 0.01, "{:.2f}")
-        self.oct_combo = self._combo([1, 2, 3, 4], 2, "octaves")
+        self._slider_row(mf, "Density", 0, 100, "density", 0.01, "{:.2f}")
+        self.oct_combo = self._combo([1, 2, 3, 4], "octaves")
         mf.addRow("Octaves", self.oct_combo)
         outer.addWidget(mov)
 
         glob = QGroupBox("Global")
         gf = QFormLayout(glob)
-        self.steps_combo = self._combo([4, 8, 12, 16, 24, 32, 48, 64], 16, "steps")
+        self.steps_combo = self._combo(
+            [4, 8, 12, 16, 24, 32, 48, 64], "steps")
         gf.addRow("Steps", self.steps_combo)
-        self.rate_combo = self._combo([4, 8, 16, 32], 16, "rate", fmt="1/{v}")
+        self.rate_combo = self._combo([4, 8, 16, 32], "rate", fmt="1/{v}")
         gf.addRow("Rate", self.rate_combo)
-        self._slider_row(gf, "Gate", 5, 100, 70, "gate", 0.01, "{:.2f}")
-        self._slider_row(gf, "Velocity", 0, 100, 100, "velocity", 0.01, "{:.2f}")
-        self._slider_row(gf, "Swing", 0, 100, 0, "swing", 0.01, "{:.2f}")
-        self._slider_row(gf, "Humanize", 0, 100, 0, "humanize", 0.01, "{:.2f}")
-        self.bpm_spin = self._spin(40, 240, 120, "bpm")
+        self._slider_row(gf, "Gate", 5, 100, "gate", 0.01, "{:.2f}")
+        self._slider_row(gf, "Velocity", 0, 100, "velocity", 0.01, "{:.2f}")
+        self._slider_row(gf, "Swing", 0, 100, "swing", 0.01, "{:.2f}")
+        self._slider_row(gf, "Humanize", 0, 100, "humanize", 0.01, "{:.2f}")
+        self.bpm_spin = self._spin(40, 240, "bpm")
         gf.addRow("BPM", self.bpm_spin)
-        self.seed_spin = self._spin(0, 9999, 0, "seed")
+        self.seed_spin = self._spin(0, 9999, "seed")
         gf.addRow("Seed", self.seed_spin)
         self.hold_combo = self._combo(
-            ["none", "hold_all", "latch", "chord", "toggle"], 0, "hold_mode")
+            ["none", "hold_all", "latch", "chord", "toggle"], "hold_mode")
         gf.addRow("Hold mode", self.hold_combo)
         outer.addWidget(glob)
 
         prog = QGroupBox("Progression")
         pf = QFormLayout(prog)
         self.prog_on = QCheckBox("enabled")
+        self.prog_on.setChecked(self.arp.progression_on)
         self.prog_on.toggled.connect(self._toggle_progression)
         pf.addRow(self.prog_on)
         self.prog_combo = QComboBox()
         self.prog_combo.addItem("(off)", None)
         for name in PRESETS:
             self.prog_combo.addItem(name, name)
+        self.prog_combo.setCurrentIndex(self._prog_index_for())
         self.prog_combo.currentIndexChanged.connect(self._set_progression)
         pf.addRow("Preset", self.prog_combo)
         self.bars_spin = QSpinBox()
         self.bars_spin.setRange(1, 8)
-        self.bars_spin.setValue(1)
+        self.bars_spin.setValue(self.arp.bars_per_chord)
         self.bars_spin.valueChanged.connect(
             lambda v: setattr(self.arp, "bars_per_chord", v))
         pf.addRow("Bars/chord", self.bars_spin)
@@ -209,30 +225,38 @@ class MainWindow(QMainWindow):
 
         mod = QGroupBox("Modifiers")
         mf = QFormLayout(mod)
-        self.rhythm_combo = self._combo(["off", "mute", "double", "triple", "quad"],
-                                        0, "rhythm_mode")
-        mf.addRow("Rhythm", self.rhythm_combo)
-        self._slider_row(mf, "Rhythm amount", 0, 100, 0, "rhythm_amount", 0.01, "{:.2f}")
-        self.octmod_combo = self._combo(["off", "-2", "-1", "+1", "+2"], 0, "octave_mode")
+        self.rhythm_mode_combo = self._combo(
+            ["off", "mute", "double", "triple", "quad"], "rhythm_mode")
+        mf.addRow("Rhythm", self.rhythm_mode_combo)
+        self._slider_row(mf, "Rhythm amount", 0, 100, "rhythm_amount",
+                         0.01, "{:.2f}")
+        self.octmod_combo = self._combo(
+            ["off", "-2", "-1", "+1", "+2"], "octave_mode")
         mf.addRow("Octave", self.octmod_combo)
-        self._slider_row(mf, "Octave amount", 0, 100, 0, "octave_amount", 0.01, "{:.2f}")
+        self._slider_row(mf, "Octave amount", 0, 100, "octave_amount",
+                         0.01, "{:.2f}")
 
         # mjau treatments
         self.tone_combo = self._combo(
             ["all", "root", "no_fifth", "root_5", "shell", "top_tones"],
-            "all", "tone_selector")
+            "tone_selector")
         mf.addRow("Tones", self.tone_combo)
         self.spread_combo = self._combo(
             ["linear", "octave_up", "root_bass", "expanding", "converging"],
-            "linear", "octave_spread")
+            "octave_spread")
         mf.addRow("Octave spread", self.spread_combo)
-        self.rhythm_combo = QComboBox()
-        self.rhythm_combo.addItem("Off", "")
+        self.rhythm_spec_combo = QComboBox()
+        self.rhythm_spec_combo.addItem("Off", "")
         for name, spec in RHYTHM_PRESETS.items():
-            self.rhythm_combo.addItem(name, spec)
-        self.rhythm_combo.currentIndexChanged.connect(
-            lambda _: self.arp.set_param("rhythm_spec", self.rhythm_combo.currentData()))
-        mf.addRow("Rhythm pattern", self.rhythm_combo)
+            self.rhythm_spec_combo.addItem(name, spec)
+        self._combos["rhythm_spec"] = self.rhythm_spec_combo
+        spec_idx = self.rhythm_spec_combo.findData(
+            self.arp.params.get("rhythm_spec"))
+        self.rhythm_spec_combo.setCurrentIndex(spec_idx if spec_idx >= 0 else 0)
+        self.rhythm_spec_combo.currentIndexChanged.connect(
+            lambda _: self.arp.set_param(
+                "rhythm_spec", self.rhythm_spec_combo.currentData()))
+        mf.addRow("Rhythm pattern", self.rhythm_spec_combo)
 
         seed_btn = QPushButton("New Seed")
         seed_btn.clicked.connect(self._new_mod_seed)
@@ -247,43 +271,47 @@ class MainWindow(QMainWindow):
         self.controller = ControllerPanel(self.arp)
 
     # --- param widget helpers --------------------------------------------
-    def _slider_row(self, form, label, lo, hi, value, param, scale, fmt):
+    def _slider_row(self, form, label, lo, hi, param, scale, fmt):
         row = QWidget()
         h = QHBoxLayout(row)
         h.setContentsMargins(0, 0, 0, 0)
         s = QSlider(Qt.Horizontal)
         s.setRange(lo, hi)
-        s.setValue(value)
-        lbl = QLabel()
+        val = self.arp.params.get(param)
+        s.setValue(int(round(val / scale)))
+        lbl = QLabel(fmt.format(val))
 
         def update(v):
-            val = v * scale
-            self.arp.set_param(param, val)
-            lbl.setText(fmt.format(val))
+            x = v * scale
+            self.arp.set_param(param, x)
+            lbl.setText(fmt.format(x))
 
         s.valueChanged.connect(update)
-        update(value)
         h.addWidget(s, 1)
         h.addWidget(lbl)
         form.addRow(label, row)
+        self._sliders[param] = (s, scale, lbl, fmt)
         return s
 
-    def _combo(self, values, current, param, fmt="{v}"):
+    def _combo(self, values, param, fmt="{v}"):
         c = QComboBox()
         for v in values:
             c.addItem(fmt.format(v=v), v)
-        # pick index matching current value
-        idx = next((i for i, v in enumerate(values) if v == current), 0)
+        # pick index matching the current param value
+        cur = self.arp.params.get(param)
+        idx = next((i for i, v in enumerate(values) if v == cur), 0)
         c.setCurrentIndex(idx)
         c.currentIndexChanged.connect(
             lambda _: self.arp.set_param(param, c.currentData()))
+        self._combos[param] = c
         return c
 
-    def _spin(self, lo, hi, value, param):
+    def _spin(self, lo, hi, param):
         s = QSpinBox()
         s.setRange(lo, hi)
-        s.setValue(value)
+        s.setValue(int(self.arp.params.get(param)))
         s.valueChanged.connect(lambda v: self.arp.set_param(param, v))
+        self._spins[param] = s
         return s
 
     # --- actions ----------------------------------------------------------
@@ -440,20 +468,53 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"loaded {path}")
 
     def _sync_widgets(self) -> None:
-        """Push current param values back into the widgets (after randomize)."""
+        """Push current arp state back into the widgets (after load/randomize)."""
         p = self.arp.params
-        self.shape_combo.setCurrentText(p.get("shape"))
-        self.anchor_notes.setCurrentText(str(p.get("anchor_notes")))
-        self.oct_combo.setCurrentText(str(p.get("octaves")))
-        self.steps_combo.setCurrentText(str(p.get("steps")))
-        self.rate_combo.setCurrentText(str(p.get("rate")))
-        self.bpm_spin.setValue(int(p.get("bpm")))
-        self.seed_spin.setValue(int(p.get("seed")))
-        self.hold_combo.setCurrentText(p.get("hold_mode"))
-        self.tone_combo.setCurrentText(p.get("tone_selector"))
-        self.spread_combo.setCurrentText(p.get("octave_spread"))
-        idx = self.rhythm_combo.findData(p.get("rhythm_spec"))
-        self.rhythm_combo.setCurrentIndex(idx if idx >= 0 else 0)
+        for param, (s, scale, lbl, fmt) in self._sliders.items():
+            val = p.get(param)
+            s.blockSignals(True)
+            s.setValue(int(round(val / scale)))
+            s.blockSignals(False)
+            lbl.setText(fmt.format(val))
+        for param, c in self._combos.items():
+            idx = c.findData(p.get(param))
+            if idx >= 0:
+                c.blockSignals(True)
+                c.setCurrentIndex(idx)
+                c.blockSignals(False)
+        for param, s in self._spins.items():
+            s.blockSignals(True)
+            s.setValue(int(p.get(param)))
+            s.blockSignals(False)
+        self.anchor_on.blockSignals(True)
+        self.anchor_on.setChecked(bool(p.get("anchor_on")))
+        self.anchor_on.blockSignals(False)
+        self.prog_on.blockSignals(True)
+        self.prog_on.setChecked(bool(self.arp.progression_on))
+        self.prog_on.blockSignals(False)
+        self.prog_combo.blockSignals(True)
+        self.prog_combo.setCurrentIndex(self._prog_index_for())
+        self.prog_combo.blockSignals(False)
+        self.bars_spin.blockSignals(True)
+        self.bars_spin.setValue(self.arp.bars_per_chord)
+        self.bars_spin.blockSignals(False)
+
+    def _prog_index_for(self) -> int:
+        """Index of the progression preset matching arp.progression, else 0."""
+        target = [tuple(sorted(c)) for c in self.arp.progression]
+        if not target:
+            return 0
+        for i, name in enumerate(PRESETS, start=1):
+            if [tuple(sorted(c)) for c in get(name)] == target:
+                return i
+        return 0
+
+    def _save_state(self) -> None:
+        """Autosave the whole engine state (never raise on a write hiccup)."""
+        try:
+            self.arp.save_state()
+        except OSError:
+            pass
 
     def _on_tick(self) -> None:
         self.arp.tick()
@@ -497,6 +558,7 @@ class MainWindow(QMainWindow):
             self._midi.close()
         if self._midi_in is not None:
             self._midi_in.close()
+        self._save_state()
         super().closeEvent(event)
 
 
@@ -519,6 +581,7 @@ def main(argv=None) -> int:
 
     app = QApplication(args)
     arp = LiveArp(root=57, scale="natural_minor", bpm=120)
+    arp.load_state()          # resume exactly where we left off (autosave)
     win = MainWindow(arp)
     win.show()
 
