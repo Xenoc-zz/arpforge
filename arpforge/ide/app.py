@@ -366,7 +366,7 @@ class MainWindow(QMainWindow):
                     try:
                         src, dst = connect_alsa("MPK261 Port A", "ArpForge In")
                         break
-                    except RuntimeError:
+                    except Exception:  # noqa: BLE001
                         time.sleep(0.1)
                 if src:
                     self.statusBar().showMessage(f"MIDI in: {src} -> {dst}")
@@ -374,8 +374,11 @@ class MainWindow(QMainWindow):
                     self.statusBar().showMessage("MIDI in open, MPK261 not linked")
                 # avoid double notes: drop the direct MPK261 -> synth links so
                 # the arp is the ONLY sound source for the keyboard.
-                dropped = [s for s in ("FLUID Synth", "Helm", "Surge")
-                           if disconnect_alsa_all("MPK261 Port A", s)]
+                try:
+                    dropped = [s for s in ("FLUID Synth", "Helm", "Surge")
+                               if disconnect_alsa_all("MPK261 Port A", s)]
+                except Exception:  # noqa: BLE001
+                    dropped = []
                 if dropped:
                     self.statusBar().showMessage(
                         "MIDI in ready (dropped direct MPK261->"
@@ -468,7 +471,7 @@ class MainWindow(QMainWindow):
                         try:
                             src, dst = connect_alsa("RtMidiOut", target)
                             break
-                        except RuntimeError:
+                        except Exception:  # noqa: BLE001
                             continue
                     if src:
                         break
