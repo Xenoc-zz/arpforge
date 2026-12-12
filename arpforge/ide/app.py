@@ -44,6 +44,8 @@ class MainWindow(QMainWindow):
             "QPushButton { background: #2a2f38; border: 1px solid #3a3f48; "
             "padding: 4px 10px; border-radius: 4px; }"
             "QPushButton:hover { background: #343a45; }"
+            "QPushButton:checked { background: #00d1b2; color: #0e1319; "
+            "font-weight: bold; border-color: #00d1b2; }"
             "QScrollArea { border: none; background: transparent; }"
             "QScrollBar:vertical { background: #23272e; width: 14px; margin: 0; }"
             "QScrollBar::handle:vertical { background: #4a5261; min-height: 30px; "
@@ -454,17 +456,28 @@ class MainWindow(QMainWindow):
     def _toggle_sound(self, on: bool) -> None:
         if on:
             from ..midi import MidiOut, connect_alsa
+            import time
             try:
                 self._midi = MidiOut("ArpForge")
                 self.arp.midi_out = self._midi
                 self.statusBar().showMessage("MIDI port 'ArpForge' open")
-                for target in ("helm", "fluid", "synth", "carla", "ardour", "lmms"):
-                    try:
-                        src, dst = connect_alsa("RtMidiOut", target)
-                        self.statusBar().showMessage(f"connected {src} -> {dst}")
+                src = dst = None
+                for _ in range(30):  # retry ~3s for the out port to appear
+                    for target in ("helm", "fluid", "synth", "carla",
+                                   "ardour", "lmms"):
+                        try:
+                            src, dst = connect_alsa("RtMidiOut", target)
+                            break
+                        except RuntimeError:
+                            continue
+                    if src:
                         break
-                    except RuntimeError:
-                        continue
+                    time.sleep(0.1)
+                if src:
+                    self.statusBar().showMessage(f"connected {src} -> {dst}")
+                else:
+                    self.statusBar().showMessage(
+                        "MIDI out open, no synth linked")
             except Exception as e:  # noqa: BLE001
                 self.statusBar().showMessage(f"MIDI error: {e}")
                 self.sound_btn.setChecked(False)
