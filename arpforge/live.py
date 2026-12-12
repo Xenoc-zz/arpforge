@@ -99,6 +99,8 @@ class LiveArp:
         self._pending_onsets: list[tuple] = []     # (on_tick, note, vel, dur)
         self._learn_targets: list[str] = []
         self._learn_macro: str | None = None
+        self._learn_progression = False
+        self.progression_cc: int | None = None
         self._last_tick = 0
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -115,6 +117,10 @@ class LiveArp:
         """Bind the next incoming CC to the named macro."""
         if name in self.macros.macros:
             self._learn_macro = name
+
+    def learn_progression(self) -> None:
+        """Bind the next incoming CC to the progression preset selector."""
+        self._learn_progression = True
 
     def note_on(self, note: int) -> None:
         mode = self.params.get("hold_mode")
@@ -171,6 +177,17 @@ class LiveArp:
             self.params.learn(self._learn_targets.pop(0), cc)
             if self.mappings_path:
                 self.save_mappings(self.mappings_path)
+        if self._learn_progression:
+            self.progression_cc = cc
+            self._learn_progression = False
+            if self.mappings_path:
+                self.save_mappings(self.mappings_path)
+        if self.progression_cc is not None and cc == self.progression_cc:
+            from .progression import PRESETS, get
+            names = list(PRESETS.keys())
+            idx = min(len(names) - 1, int(value / 128 * len(names)))
+            self.set_progression(get(names[idx]))
+            self.progression_on = True
         changed = self.params.on_cc(cc, value)
         changed += self.macros.on_cc(cc, value)
         if _REGEN & set(changed):

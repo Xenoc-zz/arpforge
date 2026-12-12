@@ -152,4 +152,22 @@ def standard_macros() -> list[Macro]:
             MacroTarget("octave_spread", kind="choices",
                         choices=("linear", "octave_up", "expanding", "converging")),
         ]),
+        Macro("Groove", [
+            MacroTarget("gate", lo=0.4, hi=0.9),
+            MacroTarget("velocity", lo=0.5, hi=1.0),
+            MacroTarget("swing", lo=0.0, hi=0.4),
+        ]),
+        Macro("Rhythm", [
+            MacroTarget("rhythm_spec", kind="choices",
+                        choices=("", "x-.x-..-x-.x-..-", "--.---.---.---.-",
+                                 "x--x--x---x--x--")),
+            MacroTarget("rhythm_amount", lo=0.0, hi=1.0),
+            MacroTarget("octave_amount", lo=0.0, hi=1.0),
+        ]),
+        Macro("Widen", [
+            MacroTarget("octaves", kind="choices", choices=(1, 2, 3, 4)),
+            MacroTarget("octave_spread", kind="choices",
+                        choices=("linear", "octave_up", "expanding", "converging")),
+            MacroTarget("anchor_notes", kind="choices", choices=(1, 2, 3)),
+        ]),
     ]

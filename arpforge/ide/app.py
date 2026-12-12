@@ -226,13 +226,17 @@ class MainWindow(QMainWindow):
         outer.addStretch(1)
         dock.setWidget(panel)
         self.addDockWidget(Qt.RightDockWidgetArea, dock)
+        self.params_dock = dock
 
     def _build_controller(self) -> None:
-        """The performance surface (macros + key params, MIDI-learnable)."""
+        """The performance surface (macros + params, MIDI-learnable)."""
         self.controller = ControllerPanel(self.arp)
         dock = QDockWidget("Perform", self)
         dock.setWidget(self.controller)
         self.addDockWidget(Qt.RightDockWidgetArea, dock)
+        # share the right-side space as tabs (smaller screens)
+        if hasattr(self, "params_dock"):
+            self.tabifyDockWidget(self.params_dock, dock)
 
     # --- param widget helpers --------------------------------------------
     def _slider_row(self, form, label, lo, hi, value, param, scale, fmt):
@@ -460,6 +464,11 @@ class MainWindow(QMainWindow):
             self.held_label.setText("Held: " + (held or "(none)"))
 
         self.controller.sync()
+
+        # reflect the arp's held notes on the on-screen piano (hardware keys show)
+        if self.piano.held != self.arp.held:
+            self.piano.held = set(self.arp.held)
+            self.piano.update()
 
     def closeEvent(self, event) -> None:
         self.timer.stop()
