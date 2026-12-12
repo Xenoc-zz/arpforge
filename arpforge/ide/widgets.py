@@ -40,7 +40,7 @@ class Piano(QWidget):
         self.start_note = start_note
         self.octaves = octaves
         self.held: set[int] = set()
-        self.setMinimumHeight(55)
+        self.setMinimumHeight(28)
 
     def _note_range(self):
         return range(self.start_note, self.start_note + self.octaves * 12)

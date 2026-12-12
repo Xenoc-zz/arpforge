@@ -62,6 +62,7 @@ class LiveArp:
         p(Parameter("swing", 0.0, 0.0, 1.0))
         p(Parameter("humanize", 0.0, 0.0, 1.0))
         p(Parameter("seed", 0, 0, 9999))
+        p(Parameter("mutation", 1.0, 0.0, 1.0))
         p(Parameter("rhythm_mode", "off",
                     choices=["off", "mute", "double", "triple", "quad"]))
         p(Parameter("rhythm_amount", 0.0, 0.0, 1.0))

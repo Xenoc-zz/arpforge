@@ -54,7 +54,7 @@ class ControllerPanel(QWidget):
             ("swing", 0.0, 0.6), ("humanize", 0.0, 0.3),
             ("gate", 0.1, 1.0), ("velocity", 0.3, 1.0),
             ("density", 0.0, 1.0), ("octave_amount", 0.0, 1.0),
-            ("rhythm_amount", 0.0, 1.0),
+            ("rhythm_amount", 0.0, 1.0), ("mutation", 0.0, 1.0),
         ):
             v.addLayout(self._range_row(name, lo, hi, is_macro=False,
                                         value=arp.params.get(name), fmt="{:.2f}"))

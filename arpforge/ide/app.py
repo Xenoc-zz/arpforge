@@ -358,12 +358,24 @@ class MainWindow(QMainWindow):
         self.arp.set_param("mod_seed", random.randint(0, 9999))
 
     def _randomize(self) -> None:
-        self.arp.set_param("anchor_pattern", random.randint(1, 63))
-        self.arp.set_param("shape", random.choice(["up", "down", "up-down",
-                                                   "down-up", "random"]))
-        self.arp.set_param("density", round(random.uniform(0.2, 1.0), 2))
-        self.arp.set_param("octaves", random.choice([1, 2, 2, 3]))
-        self.arp.set_param("swing", round(random.choice([0, 0, 0.5, 0.6]), 2))
+        # "Mutation" (the corridor): amt=1 is a full re-roll, amt=0 keeps the
+        # current character, and in between nudges each param toward a random
+        # target. So the randomize becomes a controllable "shift", not a reset.
+        amt = self.arp.params.get("mutation")
+
+        def mutate_cont(name, lo, hi):
+            cur = self.arp.params.get(name)
+            self.arp.set_param(name, cur + amt * (random.uniform(lo, hi) - cur))
+
+        def mutate_choice(name, choices):
+            if random.random() < amt:
+                self.arp.set_param(name, random.choice(choices))
+
+        mutate_cont("anchor_pattern", 0, 63)
+        mutate_choice("shape", ["up", "down", "up-down", "down-up", "random"])
+        mutate_cont("density", 0.0, 1.0)
+        mutate_choice("octaves", [1, 2, 3, 4])
+        mutate_cont("swing", 0.0, 0.6)
         self.arp.set_param("seed", random.randint(0, 9999))
         self._sync_widgets()
 
