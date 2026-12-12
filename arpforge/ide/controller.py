@@ -29,7 +29,13 @@ class ControllerPanel(QWidget):
         self._flash_timer.timeout.connect(self._unflash)
 
         v = QVBoxLayout(self)
+        v.setContentsMargins(6, 4, 6, 4)
         v.setSpacing(2)
+
+        title = QLabel("PERFORM")
+        title.setStyleSheet(
+            "color: #00d1b2; font-weight: bold; font-size: 13px; padding: 2px;")
+        v.addWidget(title)
 
         v.addWidget(self._section("MACROS"))
         for m in self.arp.macros.macros.values():
@@ -51,8 +57,8 @@ class ControllerPanel(QWidget):
 
         v.addWidget(self._section("PARAMETERS"))
         for name, lo, hi in (
-            ("swing", 0.0, 0.6), ("humanize", 0.0, 0.3),
-            ("gate", 0.1, 1.0), ("velocity", 0.3, 1.0),
+            ("swing", 0.0, 1.0), ("humanize", 0.0, 1.0),
+            ("gate", 0.05, 1.0), ("velocity", 0.0, 1.0),
             ("density", 0.0, 1.0), ("octave_amount", 0.0, 1.0),
             ("rhythm_amount", 0.0, 1.0), ("mutation", 0.0, 1.0),
         ):
@@ -77,7 +83,7 @@ class ControllerPanel(QWidget):
         h = QHBoxLayout()
         h.setSpacing(2)
         name_lbl = QLabel(name)
-        name_lbl.setFixedWidth(70)
+        name_lbl.setFixedWidth(100)
         s = QSlider(Qt.Orientation.Horizontal)
         s.setRange(0, 1000)
         s.setValue(int((value - lo) / (hi - lo) * 1000))
@@ -114,7 +120,7 @@ class ControllerPanel(QWidget):
         h = QHBoxLayout()
         h.setSpacing(2)
         name_lbl = QLabel(name)
-        name_lbl.setFixedWidth(70)
+        name_lbl.setFixedWidth(100)
         combo = QComboBox()
         for c in choices:
             combo.addItem(str(c), c)
@@ -148,7 +154,7 @@ class ControllerPanel(QWidget):
         h = QHBoxLayout()
         h.setSpacing(2)
         name_lbl = QLabel("preset")
-        name_lbl.setFixedWidth(70)
+        name_lbl.setFixedWidth(100)
         combo = QComboBox()
         for name in PRESETS:
             combo.addItem(name, name)

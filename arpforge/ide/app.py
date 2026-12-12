@@ -44,6 +44,15 @@ class MainWindow(QMainWindow):
             "QPushButton { background: #2a2f38; border: 1px solid #3a3f48; "
             "padding: 4px 10px; border-radius: 4px; }"
             "QPushButton:hover { background: #343a45; }"
+            "QScrollArea { border: none; background: transparent; }"
+            "QScrollBar:vertical { background: #23272e; width: 14px; margin: 0; }"
+            "QScrollBar::handle:vertical { background: #4a5261; min-height: 30px; "
+            "border-radius: 7px; }"
+            "QScrollBar::handle:vertical:hover { background: #5a6475; }"
+            "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { "
+            "height: 0; }"
+            "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { "
+            "background: none; }"
         )
 
         self.now_label = QLabel("—")
@@ -106,18 +115,19 @@ class MainWindow(QMainWindow):
         self.midi_in_btn.setCheckable(True)
         self.midi_in_btn.toggled.connect(self._toggle_midi_in)
         h.addWidget(self.midi_in_btn)
-        save_btn = QPushButton("💾")
+        save_btn = QPushButton("💾 Save")
         save_btn.clicked.connect(self._save)
         h.addWidget(save_btn)
-        load_btn = QPushButton("📂")
+        load_btn = QPushButton("📂 Load")
         load_btn.clicked.connect(self._load)
         h.addWidget(load_btn)
         self.manual_btn = QPushButton("✏️ Manual")
         self.manual_btn.setCheckable(True)
         self.manual_btn.toggled.connect(self._toggle_manual)
         h.addWidget(self.manual_btn)
-        h.addStretch(1)
+        h.addSpacing(10)
         h.addWidget(self.now_label)
+        h.addStretch(1)
         return h
 
     def _build_central(self) -> None:
@@ -131,7 +141,7 @@ class MainWindow(QMainWindow):
         controls.setSpacing(6)
         controls.addWidget(self._scroll(self.controller), 1)
         controls.addWidget(self._scroll(self.params_panel), 1)
-        outer.addLayout(controls, 1)
+        outer.addLayout(controls, 4)
 
         # bottom: transport + keyboard (left) | note grid / animation (right)
         bottom = QHBoxLayout()
@@ -139,10 +149,10 @@ class MainWindow(QMainWindow):
         left = QVBoxLayout()
         left.setSpacing(4)
         left.addLayout(self._build_transport_row())
-        left.addWidget(self.piano)
-        bottom.addLayout(left, 4)
-        bottom.addWidget(self.note_grid, 1)
-        outer.addLayout(bottom, 0)
+        left.addWidget(self.piano, 1)
+        bottom.addLayout(left, 3)
+        bottom.addWidget(self.note_grid, 2)
+        outer.addLayout(bottom, 1)
 
         self.setCentralWidget(central)
 
@@ -157,8 +167,13 @@ class MainWindow(QMainWindow):
     def _build_params(self) -> None:
         panel = QWidget()
         outer = QVBoxLayout(panel)
-        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setContentsMargins(6, 4, 6, 4)
         outer.setSpacing(6)
+
+        title = QLabel("STUDIO")
+        title.setStyleSheet(
+            "color: #00d1b2; font-weight: bold; font-size: 13px; padding: 2px;")
+        outer.addWidget(title)
 
         anchor = QGroupBox("Anchor")
         af = QFormLayout(anchor)

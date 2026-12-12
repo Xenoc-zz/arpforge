@@ -24,7 +24,7 @@ _BLACK_NORMAL = (26, 26, 26)
 _KEY_BORDER = (51, 51, 51)
 
 # Note-grid cell colors (hex, for QLabel stylesheets)
-_COLOR_EMPTY = "#1b1e24"
+_COLOR_EMPTY = "#2c333d"
 _COLOR_ANCHOR = "#3b82f6"
 _COLOR_MOVEMENT = "#f97316"
 
@@ -40,10 +40,12 @@ class Piano(QWidget):
         self.start_note = start_note
         self.octaves = octaves
         self.held: set[int] = set()
-        self.setMinimumHeight(28)
+        self.setMinimumHeight(64)
+        self.setMaximumHeight(96)
 
     def _note_range(self):
-        return range(self.start_note, self.start_note + self.octaves * 12)
+        # octaves*12 + 1 -> includes the top C, so 5 octaves = a 61-key C..C span
+        return range(self.start_note, self.start_note + self.octaves * 12 + 1)
 
     def _layout(self):
         w = self.width()
@@ -128,7 +130,7 @@ class NoteGrid(QWidget):
         self._playhead = QLabel(self)
         self._playhead.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._playhead.setStyleSheet(
-            "border: 2px solid #ffffff; background-color: rgba(255,255,255,40);")
+            "border: 2px solid #ffffff; background-color: transparent;")
         self.setStyleSheet("background-color: #15171c;")
         self.setMinimumHeight(70)
 
@@ -144,6 +146,7 @@ class NoteGrid(QWidget):
             for _ in range(n):
                 lbl = QLabel(self)
                 lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+                lbl.show()   # parent already visible -> must show explicitly
                 self._bars.append(lbl)
         self._layout_bars()
         self._playhead.raise_()   # keep playhead on top (once, not every tick)
