@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+# test-audio-path — check the rig's audio/MIDI path in three independent stages.
+#
+#   1. MIDI routing : is the keyboard's port subscribed into the synth?
+#   2. synth stream : is the synth's audio client linked to the default sink?
+#   3. Output       : play a generated tone into the sink and measure what the
+#                     sink monitor actually produced.
+#
+# Stage 3 proves software -> AudioBox -> speakers. It cannot prove Helm makes
+# sound from notes: Helm's JUCE/ALSA input ports are not subscribable by other
+# clients (aconnect returns EPERM), so nothing outside Helm can inject MIDI.
+# For that, play the keyboard.
+#
+#   test-audio-path          # all three stages (plays a short quiet tone)
+#   test-audio-path --quiet  # stages 1-2 only
+#
+# Env: KEYBOARD=MPK261  SYNTH=Helm  SINK=<node.name>  PYTHON=<python3>
+
+set -uo pipefail
+
+KEYBOARD="${KEYBOARD:-MPK261}"
+SYNTH="${SYNTH:-Helm}"
+TONE=1
+[ "${1:-}" = "--quiet" ] && TONE=0
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+
+TMP="${TMPDIR:-/tmp}"
+SEQ=/proc/asound/seq/clients
+fail=0
+ok()   { printf '  OK   %s\n' "$*"; }
+bad()  { printf '  FAIL %s\n' "$*"; fail=1; }
+info() { printf '       %s\n' "$*"; }
+
+# /proc/asound/seq/clients right-aligns client numbers ("Client  24 :"), so
+# match any run of spaces - "Client [0-9]" only ever matches 3-digit clients.
+# client_id_of <substring> -> client number
+client_id_of() {
+    awk -v want="$1" '
+        /^Client[ \t]+[0-9]+/ { cid = $2; sub(/:$/, "", cid) }
+        index($0, want) > 0 && cid != "" { print cid; exit }
+    ' "$SEQ" 2>/dev/null
+}
+
+# port_of <client-substring> <port-substring> -> client:port
+port_of() {
+    awk -v cw="$1" -v pw="$2" '
+        /^Client[ \t]+[0-9]+/ { cid = $2; sub(/:$/, "", cid); inb = (index($0, cw) > 0) }
+        inb && $1 == "Port" && index($0, pw) > 0 { p = $2; sub(/:$/, "", p); print cid ":" p; exit }
+    ' "$SEQ" 2>/dev/null
+}
+
+# ----------------------------------------------------------------- 1. MIDI
+echo "1. MIDI routing"
+KB=$(port_of "$KEYBOARD" 'Port A')
+[ -n "$KB" ] || KB=$(port_of "$KEYBOARD" 'MIDI')
+if [ -n "$KB" ]; then ok "keyboard port: $KB"; else bad "keyboard '$KEYBOARD' not in the ALSA sequencer"; fi
+
+SYNTH_PORT=$(port_of "$SYNTH" 'Port A')
+[ -n "$SYNTH_PORT" ] || SYNTH_PORT=$(port_of "$SYNTH" 'MIDI')
+if [ -n "$SYNTH_PORT" ]; then info "synth input port: $SYNTH_PORT"; else bad "synth '$SYNTH' has no ALSA port (running?)"; fi
+
+if [ -n "$KB" ] && [ -n "$SYNTH_PORT" ]; then
+    awk -v kb="$KB" -v sy="$SYNTH" '
+        /^Client[ \t]+[0-9]+/ { ins = (index($0, sy) > 0) }
+        ins && /Connected From:/ { if (index($0, kb) > 0) found = 1 }
+        END { exit found ? 0 : 1 }
+    ' "$SEQ" 2>/dev/null
+    if [ $? -eq 0 ]; then
+        ok "keyboard is wired into $SYNTH"
+    else
+        bad "no subscription $KB -> $SYNTH (try: aconnect $KB $SYNTH_PORT)"
+    fi
+fi
+
+# --------------------------------------------------------- 2. synth stream
+echo "2. synth audio stream"
+if ! command -v pw-link >/dev/null; then
+    bad "pw-link missing"
+else
+    SINK="${SINK:-$(pactl get-default-sink 2>/dev/null)}"
+    if pw-link -l 2>/dev/null | grep -qi "$SYNTH"; then
+        if [ -n "$SINK" ] && pw-link -l 2>/dev/null | grep -qi "$SINK"; then
+            ok "$SYNTH audio stream is linked to the sink"
+        else
+            bad "$SYNTH stream exists but is not linked to the default sink"
+        fi
+    else
+        bad "$SYNTH has no PipeWire audio stream"
+    fi
+fi
+
+# --------------------------------------------------------------- 3. output
+echo "3. sink output"
+if [ "$TONE" = 0 ]; then
+    info "skipped (--quiet)"
+elif ! command -v pw-play >/dev/null || ! command -v parec >/dev/null; then
+    bad "needs pw-play and parec (pulseaudio-utils)"
+else
+    SINK="${SINK:-$(pactl get-default-sink 2>/dev/null)}"
+    PY="${PYTHON:-}"
+    if [ -z "$PY" ]; then
+        for c in python3 /home/diktator/kcode/kkode/arpforge/.venv/bin/python; do
+            "$c" -c 'import wave' >/dev/null 2>&1 && { PY=$c; break; }
+        done
+    fi
+    TONE_WAV="$TMP/test-audio-path-tone.$$.wav"
+    WAV="$TMP/test-audio-path-rec.$$.wav"
+    RECPID=""
+    trap 'kill "$RECPID" 2>/dev/null; rm -f "$TONE_WAV" "$WAV"' EXIT
+
+    "$PY" - "$TONE_WAV" <<'PY'
+import math, struct, sys, wave
+rate, secs, amp, freq = 48000, 0.5, 0.2, 440.0
+w = wave.open(sys.argv[1], 'wb')
+w.setnchannels(2); w.setsampwidth(2); w.setframerate(rate)
+buf = bytearray()
+for i in range(int(rate * secs)):
+    v = int(32767 * amp * math.sin(2 * math.pi * freq * i / rate))
+    buf += struct.pack('<hh', v, v)
+w.writeframes(bytes(buf)); w.close()
+PY
+
+    # parec, not pw-record: pw-record to a *.monitor target recorded silence here
+    # let parec end on its own timeout: killing it truncates the wav header
+    timeout 5 parec --device="${SINK}.monitor" --format=s16le --rate=48000 \
+        --channels=2 --file-format=wav "$WAV" >/dev/null 2>&1 &
+    RECPID=$!
+    sleep 1.0
+    timeout 4 pw-play --target="$SINK" "$TONE_WAV" >/dev/null 2>&1
+    wait "$RECPID" 2>/dev/null
+
+    if [ -s "$WAV" ]; then
+        "$PY" - "$WAV" <<'PY'
+import array, sys, wave
+w = wave.open(sys.argv[1])
+a = array.array('h', w.readframes(w.getnframes()))
+peak = max((abs(x) for x in a), default=0)
+print(f"       recorded peak: {peak / 32768 * 100:.2f}% of full scale")
+sys.exit(0 if peak / 32768 * 100 > 3.0 else 1)
+PY
+        if [ $? -eq 0 ]; then ok "sink produced audio (AudioBox + speakers work)"; else bad "sink monitor was silent"; fi
+    else
+        bad "no recording written"
+    fi
+fi
+
+echo
+if [ "$fail" = 0 ]; then echo "RESULT: PASS"; else echo "RESULT: FAIL"; fi
+echo "(stage 3 proves the output path only; Helm making sound needs a real keypress)"
+exit "$fail"

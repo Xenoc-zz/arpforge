@@ -1,0 +1,355 @@
+#!/usr/bin/env bash
+# start-audio — session manager for the ArpForge audio/MIDI rig.
+#
+# Restored script: the original lived only on the old laptop and was lost with
+# it, so this is rebuilt from docs/AUDIO.md, docs/AUDIO-COOKBOOK.md and
+# ArpForge_Milestone.md. Audio goes through PipeWire; MIDI is routed with the
+# ALSA sequencer (aconnect) because ArpForge's rtmidi ports only appear there,
+# with keyboard and synth ports found by name.
+#
+# Install:  install -m755 scripts/start-audio ~/.local/bin/start-audio
+#
+#   start-audio [profile] [--no-fluid]
+#   start-audio status
+#   start-audio stop
+#   start-audio route <fluid|helm|lmms|ardour|carla|hydrogen|...>
+#
+# Profiles: jam ardour lmms carla helm surge helm-arp surge-arp arp
+#
+# Environment:
+#   KEYBOARD=MPK261   ALSA port substring for the keyboard
+#   ARP=ArpForge      ALSA port substring for ArpForge
+#   SF3=/usr/share/sounds/sf3/default-GM.sf3
+#   NO_FLUID=1        never start FluidSynth
+set -uo pipefail
+
+SF3="${SF3:-/usr/share/sounds/sf3/default-GM.sf3}"
+KEYBOARD="${KEYBOARD:-MPK261}"
+ARP="${ARP:-ArpForge}"
+NO_FLUID="${NO_FLUID:-0}"
+LOGDIR="${LOGDIR:-/tmp}"
+
+say()  { printf '%s\n' "$*"; }
+warn() { printf '! %s\n' "$*" >&2; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# ---------------------------------------------------------------- ALSA ports
+# ports -i|-o -> "client:port<TAB>Client Name Port Name"
+ports() {
+    aconnect -l 2>/dev/null | awk '
+        /^client [0-9]+:/ {
+            cid = $2; sub(":", "", cid)
+            cname = $0
+            sub(/^client [0-9]+: /, "", cname)
+            sub(/ \[.*/, "", cname)
+            gsub(/\047/, "", cname)
+        }
+        /^[ \t]+[0-9]+ / {
+            pid = $1
+            pname = $0
+            sub(/^[ \t]+[0-9]+ /, "", pname)
+            sub(/ \[.*/, "", pname)
+            gsub(/\047/, "", pname)
+            gsub(/[ \t]+$/, "", pname)
+            if (pname != "") print cid ":" pid "\t" cname "\t" pname
+        }
+    '
+}
+
+# find_port -i|-o <substring> -> client:port of the first match
+find_port() {
+    ports | awk -F'\t' -v pat="$2" '
+        {
+            n = tolower($2 " " $3)
+            p = tolower(pat)
+            if (tolower($3) == p || n == p) { print $1; found = 1; exit }
+            if (cand == "" && index(n, p) > 0) cand = $1
+        }
+        END { if (!found && cand != "") print cand }
+    '
+}
+
+# wait_port -i|-o <substring> [seconds] -> client:port, waiting for it to appear
+wait_port() {
+    local dir="$1" sub="$2" timeout="${3:-10}" i p
+    for ((i = 0; i < timeout * 4; i++)); do
+        p=$(find_port "$dir" "$sub")
+        if [ -n "$p" ]; then printf '%s' "$p"; return 0; fi
+        sleep 0.25
+    done
+    return 1
+}
+
+# The MPK261 can arrive on USB (MPK261 ports) or on 5-pin DIN through the
+# AudioBox USB 96, in which case its notes show up on the AudioBox MIDI port.
+find_keyboard() {
+    local p
+    p=$(wait_port -o "$KEYBOARD" 2)
+    if [ -z "$p" ]; then
+        p=$(find_port -o AudioBox)
+        [ -n "$p" ] && printf '  (no %s on USB; using AudioBox MIDI input)\n' "$KEYBOARD" >&2
+    fi
+    printf '%s' "$p"
+}
+
+connect_port() {
+    local src="$1" dst="$2" label="$3"
+    [ -n "$src" ] && [ -n "$dst" ] || return 1
+    if aconnect "$src" "$dst" 2>/dev/null; then
+        say "  ✓ $label ($src → $dst)"
+    else
+        warn "could not connect $label ($src → $dst)"
+    fi
+}
+
+# ------------------------------------------------------------------- audio
+ensure_sink() {
+    have pactl || { warn "pactl missing (install pulseaudio-utils)"; return 0; }
+    local box cur
+    box=$(pactl list short sinks 2>/dev/null | awk 'tolower($2) ~ /audiobox/ {print $2; exit}')
+    cur=$(pactl get-default-sink 2>/dev/null || true)
+    if [ -n "$box" ] && [ "$cur" != "$box" ]; then
+        pactl set-default-sink "$box" 2>/dev/null && say "Default sink → $box"
+    fi
+    if [ -n "$cur" ]; then
+        say "Default sink: ${box:-$cur}"
+    else
+        warn "no default sink (is PipeWire/pulse running?)"
+    fi
+}
+
+start_fluid() {
+    if [ "$NO_FLUID" = 1 ]; then say "FluidSynth skipped (NO_FLUID=1)"; return 1; fi
+    if ! have fluidsynth; then
+        warn "FluidSynth not installed — skipped (use Helm for sound)"
+        return 1
+    fi
+    if pgrep -x fluidsynth >/dev/null; then say "FluidSynth already running"; return 0; fi
+    [ -f "$SF3" ] || { warn "soundfont not found: $SF3"; return 1; }
+    nohup fluidsynth -s -a pipewire -m alsa_seq -g 2 "$SF3" \
+        >"$LOGDIR/arpforge-fluidsynth.log" 2>&1 &
+    sleep 1
+    if pgrep -x fluidsynth >/dev/null; then
+        say "  ✓ FluidSynth started"
+    else
+        warn "FluidSynth failed to start (see $LOGDIR/arpforge-fluidsynth.log)"
+        return 1
+    fi
+}
+
+find_bin() {
+    local c
+    for c in "$@"; do
+        if have "$c"; then command -v "$c"; return 0; fi
+    done
+    return 1
+}
+
+launch() {
+    local name="$1"; shift
+    if pgrep -x "$name" >/dev/null; then say "$name already running"; return 0; fi
+    nohup "$@" >"$LOGDIR/arpforge-$name.log" 2>&1 &
+    sleep 1
+    say "  ✓ launched $name"
+}
+
+synth_substr() {
+    case "$1" in
+        fluid|fluidsynth) printf 'FLUID' ;;
+        helm)             printf 'Helm' ;;
+        surge|surge-xt)   printf 'Surge' ;;
+        lmms)             printf 'LMMS' ;;
+        ardour)           printf 'Ardour' ;;
+        carla)            printf 'Carla' ;;
+        hydrogen)         printf 'Hydrogen' ;;
+        *)                printf '%s' "$1" ;;
+    esac
+}
+
+route_to() {
+    local target="$1" src dst sub
+    src=$(wait_port -o "$ARP" 5)
+    if [ -z "$src" ]; then
+        warn "ArpForge output not found — start ArpForge and enable 🔊 Sound first."
+        return 1
+    fi
+    sub=$(synth_substr "$target")
+    dst=$(wait_port -i "$sub" 10)
+    if [ -z "$dst" ]; then
+        warn "no input port matching '$sub' — is $target running with an ALSA-seq MIDI input?"
+        return 1
+    fi
+    connect_port "$src" "$dst" "ArpForge → $target"
+}
+
+wire_keyboard() {
+    local target="$1" kb dst
+    kb=$(find_keyboard)
+    if [ -z "$kb" ]; then
+        warn "keyboard not found (KEYBOARD=$KEYBOARD, no AudioBox fallback)"
+        return 1
+    fi
+    dst=$(wait_port -i "$(synth_substr "$target")" 10)
+    if [ -z "$dst" ]; then warn "no input matching '$target'"; return 1; fi
+    connect_port "$kb" "$dst" "keyboard → $target"
+}
+
+# ---------------------------------------------------------------- profiles
+profile_jam() {
+    ensure_sink
+    local target=fluid
+    if ! start_fluid; then
+        if have helm; then
+            launch helm helm
+            target=helm
+        else
+            warn "no synth available (install fluidsynth or helm)"
+            return 1
+        fi
+    fi
+    wire_keyboard "$target" || true
+    route_to "$target" || true
+}
+
+profile_ardour() {
+    ensure_sink
+    if have flatpak && flatpak info com.ardour.Ardour >/dev/null 2>&1; then
+        launch ardour flatpak run com.ardour.Ardour
+    else
+        local bin
+        bin=$(find_bin ardour9 ardour8 ardour)
+        if [ -n "$bin" ]; then launch ardour "$bin"; else warn "Ardour not installed (apt install ardour)"; fi
+    fi
+    say "Start Ardour's engine: Window → Audio/MIDI Setup → ALSA → AudioBox USB 96."
+    say "Then: start-audio route ardour"
+}
+
+profile_lmms() {
+    ensure_sink
+    if have lmms; then launch lmms lmms; else warn "LMMS not installed (apt install lmms)"; fi
+    say "In LMMS: Edit → Settings → MIDI → ALSA Sequencer, then enable MIDI input on the track."
+    say "Then: start-audio route lmms"
+}
+
+profile_carla() {
+    ensure_sink
+    if have carla; then launch carla carla; else warn "Carla not installed (apt install carla)"; fi
+}
+
+profile_helm() {
+    ensure_sink
+    launch helm helm
+    wire_keyboard helm || true
+}
+
+profile_surge() {
+    ensure_sink
+    local bin
+    bin=$(find_bin surge-xt "Surge XT")
+    if [ -n "$bin" ]; then launch surge "$bin"; else warn "Surge XT not installed"; fi
+    wire_keyboard surge || true
+}
+
+profile_helm_arp() {
+    ensure_sink
+    launch helm helm
+    wire_keyboard helm || true
+    route_to helm || true
+}
+
+profile_surge_arp() {
+    ensure_sink
+    local bin
+    bin=$(find_bin surge-xt "Surge XT")
+    if [ -z "$bin" ]; then warn "Surge XT not installed"; return 1; fi
+    launch surge "$bin"
+    wire_keyboard surge || true
+    route_to surge || true
+}
+
+profile_arp() {
+    ensure_sink
+    start_fluid || true
+    route_to fluid || true
+}
+
+# ----------------------------------------------------------------- status
+cmd_status() {
+    say "── PipeWire / PulseAudio ──"
+    if have pactl; then
+        say "default sink: $(pactl get-default-sink 2>/dev/null || echo '?')"
+        pactl list short sinks 2>/dev/null | sed 's/^/  /'
+    else
+        warn "pactl missing"
+    fi
+    say
+    say "── Processes ──"
+    local p
+    for p in fluidsynth helm lmms ardour9 ardour8 ardour carla hydrogen; do
+        pgrep -x "$p" >/dev/null && say "  ● $p"
+    done
+    say
+    say "── ALSA sequencer ports ──"
+    aconnect -l 2>/dev/null | sed 's/^/  /'
+    say
+    say "── ArpForge / keyboard ports ──"
+    local a k
+    a=$(find_port -o "$ARP")
+    k=$(find_keyboard)
+    say "  ArpForge out: ${a:-not found}"
+    say "  keyboard out: ${k:-not found}"
+    if have pw-link; then
+        say
+        say "── PipeWire links ──"
+        pw-link -l 2>/dev/null | sed 's/^/  /'
+    fi
+}
+
+cmd_stop() {
+    if pgrep -x fluidsynth >/dev/null; then
+        pkill -x fluidsynth && say "FluidSynth stopped"
+    else
+        say "FluidSynth is not running"
+    fi
+}
+
+usage() {
+    sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+# -------------------------------------------------------------------- main
+profile=jam
+args=()
+for a in "$@"; do
+    case "$a" in
+        --no-fluid) NO_FLUID=1 ;;
+        -h|--help) usage; exit 0 ;;
+        *) args+=("$a") ;;
+    esac
+done
+
+if [ ${#args[@]} -gt 0 ]; then
+    case "${args[0]}" in
+        status) cmd_status; exit 0 ;;
+        stop)   cmd_stop;   exit 0 ;;
+        route)
+            [ -n "${args[1]:-}" ] || { warn "route needs a target"; exit 1; }
+            route_to "${args[1]}"; exit $?
+            ;;
+        jam|ardour|lmms|carla|helm|surge|helm-arp|surge-arp|arp) profile="${args[0]}" ;;
+        *) warn "unknown profile/command: ${args[0]}"; usage; exit 1 ;;
+    esac
+fi
+
+say "start-audio: profile '$profile'"
+case "$profile" in
+    jam)       profile_jam ;;
+    ardour)    profile_ardour ;;
+    lmms)      profile_lmms ;;
+    carla)     profile_carla ;;
+    helm)      profile_helm ;;
+    surge)     profile_surge ;;
+    helm-arp)  profile_helm_arp ;;
+    surge-arp) profile_surge_arp ;;
+    arp)       profile_arp ;;
+esac

@@ -95,7 +95,8 @@ arpforge/          # the core package
 presets/            #   trance.json, prog.json
 tests/              #   53 unit tests (unittest)
 examples/demo.py    #   runnable trance + prog render demos
-docs/               #   AUDIO.md (concepts) + AUDIO-COOKBOOK.md (how-to wiring)
+docs/               #   AUDIO.md (concepts) + AUDIO-COOKBOOK.md (wiring) + SETUP.md (rig rebuild)
+scripts/            #   start-audio (rig session manager) + test-audio-path
 ARCHITECTURE.md     #   design notes
 ```
 

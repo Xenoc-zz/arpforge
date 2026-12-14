@@ -55,6 +55,10 @@ start-audio stop         # stop FluidSynth
 NO_LMMS=1 start-audio    # quick jam, skip LMMS
 ```
 
+The script is tracked in this repo as `scripts/start-audio`; put it on
+`PATH` with `install -m755 scripts/start-audio ~/.local/bin/`. This machine's
+rebuild notes (packages, versions, gotchas) are in [`SETUP.md`](SETUP.md).
+
 Two common flows:
 
 **Jam** — `start-audio`, then play the MPK261 (→ FluidSynth → AudioBox), or run
