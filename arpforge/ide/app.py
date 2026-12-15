@@ -506,8 +506,12 @@ class MainWindow(QMainWindow):
                 self.statusBar().showMessage(f"MIDI error: {e}")
                 self.sound_btn.setChecked(False)
         else:
+            # stop sounding notes before closing the port, so the synth
+            # doesn't hang on stuck notes
+            self.arp.release_all()
             self.arp.midi_out = None
             if self._midi is not None:
+                self._midi.panic()   # all-notes-off on every channel
                 self._midi.close()
                 self._midi = None
             self.statusBar().showMessage("MIDI out off")
