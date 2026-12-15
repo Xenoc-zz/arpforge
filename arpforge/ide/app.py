@@ -281,6 +281,16 @@ class MainWindow(QMainWindow):
         mf.addRow(seed_btn)
         outer.addWidget(mod)
 
+        gate = QGroupBox("Trance gate")
+        ggf = QFormLayout(gate)
+        self.tgate_combo = self._combo(
+            ["off", "offbeat_8", "straight_16", "roll", "stab"],
+            "trance_gate")
+        ggf.addRow("Pattern", self.tgate_combo)
+        self._slider_row(ggf, "Length", 5, 100, "trance_gate_len", 0.01, "{:.2f}")
+        self._slider_row(ggf, "Pump", 0, 100, "trance_pump", 0.01, "{:.2f}")
+        outer.addWidget(gate)
+
         outer.addStretch(1)
         self.params_panel = panel
 
@@ -458,19 +468,25 @@ class MainWindow(QMainWindow):
 
     def _toggle_sound(self, on: bool) -> None:
         if on:
-            from ..midi import MidiOut, connect_alsa
+            from ..midi import MidiOut, AlsaRefused, connect_alsa
             import time
             try:
                 self._midi = MidiOut("ArpForge")
                 self.arp.midi_out = self._midi
                 self.statusBar().showMessage("MIDI port 'ArpForge' open")
                 src = dst = None
+                refused: list[str] = []
                 for _ in range(30):  # retry ~3s for the out port to appear
-                    for target in ("helm", "fluid", "synth", "carla",
-                                   "ardour", "lmms"):
+                    for target in ("yoshimi", "synthv1", "helm", "fluid",
+                                   "synth", "carla", "ardour", "lmms"):
+                        if target in refused:
+                            continue
                         try:
                             src, dst = connect_alsa("RtMidiOut", target)
                             break
+                        except AlsaRefused:
+                            # port exists but won't take an external link
+                            refused.append(target)
                         except Exception:  # noqa: BLE001
                             continue
                     if src:
@@ -478,6 +494,11 @@ class MainWindow(QMainWindow):
                     time.sleep(0.1)
                 if src:
                     self.statusBar().showMessage(f"connected {src} -> {dst}")
+                elif refused:
+                    blocked = ", ".join(refused)
+                    self.statusBar().showMessage(
+                        f"MIDI out open, but {blocked} refused the link — "
+                        "host Helm in Carla (or use LMMS/Ardour) to take ArpForge MIDI")
                 else:
                     self.statusBar().showMessage(
                         "MIDI out open, no synth linked")

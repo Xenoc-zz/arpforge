@@ -32,7 +32,8 @@ DEFAULT_STATE = "~/.config/arpforge/state.json"
 _REGEN = {"steps", "anchor_pattern", "anchor_notes", "shape", "density",
           "octaves", "anchor_on", "seed", "rhythm_mode", "rhythm_amount",
           "octave_mode", "octave_amount", "mod_seed",
-          "tone_selector", "octave_spread", "rhythm_spec"}
+          "tone_selector", "octave_spread", "rhythm_spec",
+          "trance_gate", "trance_gate_len", "trance_pump"}
 
 
 class LiveArp:
@@ -75,6 +76,10 @@ class LiveArp:
         p(Parameter("octave_spread", "linear",
                     choices=["linear", "octave_up", "root_bass", "expanding", "converging"]))
         p(Parameter("rhythm_spec", ""))
+        p(Parameter("trance_gate", "off",
+                    choices=["off", "offbeat_8", "straight_16", "roll", "stab"]))
+        p(Parameter("trance_gate_len", 0.5, 0.05, 1.0))
+        p(Parameter("trance_pump", 0.0, 0.0, 1.0))
         p(Parameter("bpm", bpm, 40.0, 240.0))
         p(Parameter("hold_mode", "none",
                     choices=["none", "hold_all", "latch", "chord", "toggle"]))
@@ -244,6 +249,9 @@ class LiveArp:
                 tone_selector=self.params.get("tone_selector"),
                 octave_spread=self.params.get("octave_spread"),
                 rhythm_spec=self.params.get("rhythm_spec"),
+                trance_gate=self.params.get("trance_gate"),
+                trance_gate_len=self.params.get("trance_gate_len"),
+                trance_pump=self.params.get("trance_pump"),
             )
         else:
             self.pattern = Pattern(name="empty", steps=[], pitch_mode="absolute")

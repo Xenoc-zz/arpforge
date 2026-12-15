@@ -16,7 +16,7 @@ from __future__ import annotations
 import random
 
 from .pattern import Pattern, Step, order_indices
-from .treatments import apply_octave_spread, parse_rhythm, rhythm_at, select_tones
+from .treatments import apply_octave_spread, parse_rhythm, rhythm_at, select_tones, trance_gate_steps
 
 SHAPES = ["up", "down", "up-down", "down-up", "random"]
 
@@ -43,6 +43,9 @@ def generate_pattern(
     tone_selector: str = "all",
     rhythm_spec: str = "",
     octave_spread: str = "linear",
+    trance_gate: str = "off",
+    trance_gate_len: float = 0.5,
+    trance_pump: float = 0.0,
 ) -> Pattern:
     held = sorted(set(held))
     held = _apply_tone_selector(held, tone_selector)
@@ -64,6 +67,7 @@ def generate_pattern(
                      octave_amount, mod_seed)
     _apply_octave_spread(out, octave_spread)
     _apply_rhythm(out, rhythm_spec)
+    _apply_trance_gate(out, trance_gate, trance_gate_len, trance_pump)
     return Pattern(name="arplab", steps=out, pitch_mode="absolute")
 
 
@@ -123,6 +127,25 @@ def _apply_rhythm(out, rhythm_spec):
             s.velocity = max(0.05, min(1.0, s.velocity * r.accent))
         if r.gate != 1.0:
             s.gate = min(1.0, s.gate * r.gate)
+
+
+def _apply_trance_gate(out, pattern, gate_len, pump):
+    """Apply the trance gate: mute non-pattern steps, set gate length, add pump."""
+    if not pattern or pattern == "off":
+        return
+    steps = trance_gate_steps(pattern, gate_len, pump)
+    for i, s in enumerate(out):
+        r = rhythm_at(steps, i)
+        if not r.active:
+            if not s.rest:
+                s.rest = True
+                s.role = ""
+            continue
+        if s.rest:
+            continue
+        if r.accent != 1.0:
+            s.velocity = max(0.05, min(1.0, s.velocity * r.accent))
+        s.gate = min(1.0, max(0.05, r.gate))   # absolute gate length
 
 
 def _apply_octave_spread(out, octave_spread):

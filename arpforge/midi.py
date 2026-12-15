@@ -150,12 +150,29 @@ def _alsa_find(needle: str, ports) -> str:
     raise RuntimeError(f"no ALSA port matching {needle!r}")
 
 
+class AlsaRefused(Exception):
+    """An ALSA port exists but refused a subscription (``aconnect`` returned EPERM).
+
+    Deliberately *not* a ``RuntimeError``: callers use ``except RuntimeError``
+    to mean "port not found (keep looking)", whereas this means "port found but
+    it will not take the link" (give up on that target).
+    """
+
+
 def connect_alsa(source_substr: str, target_substr: str) -> tuple[str, str]:
-    """Connect two ALSA sequencer ports by name substring (direct, no PipeWire)."""
+    """Connect two ALSA sequencer ports by name substring (direct, no PipeWire).
+
+    Raises ``AlsaRefused`` when both ports exist but the connection is refused
+    (e.g. a synth whose JUCE ports are not subscribable from outside, like Helm)
+    so callers can react instead of silently retrying.
+    """
     ports = _alsa_ports()
     src = _alsa_find(source_substr, ports)
     dst = _alsa_find(target_substr, ports)
-    subprocess.run(["aconnect", src, dst], check=True)
+    res = subprocess.run(["aconnect", src, dst], capture_output=True, text=True)
+    if res.returncode != 0:
+        reason = (res.stderr or res.stdout or "").strip() or "connection refused"
+        raise AlsaRefused(f"aconnect {src} -> {dst}: {reason}")
     return src, dst
 
 

@@ -26,7 +26,7 @@ PipeWire has crashed this stack before.
 ```bash
 sudo apt-get update
 sudo apt-get install -y pulseaudio-utils alsa-utils libasound2-plugins \
-                        ardour lmms carla hydrogen
+                        ardour lmms carla hydrogen yoshimi synthv1
 ```
 
 | Package | Why |
@@ -38,6 +38,8 @@ sudo apt-get install -y pulseaudio-utils alsa-utils libasound2-plugins \
 | `lmms` | second DAW / sketchpad, also useful as a plain ALSA-seq MIDI target |
 | `carla` | plugin host if Helm should run as a plugin instead of standalone |
 | `hydrogen` | drum machine |
+| `yoshimi` | Helm replacement: ZynAddSubFX engine, ALSA-MIDI that accepts `aconnect`, audio via ALSA `default` → PipeWire → AudioBox |
+| `synthv1` | lightweight subtractive polysynth (Qt), ALSA-MIDI, trance pad/mono partner |
 
 ## Helm 0.9.0
 
@@ -88,10 +90,12 @@ install -m755 scripts/start-audio ~/.local/bin/start-audio
 ```bash
 start-audio                  # jam: Helm (FluidSynth only if installed), keyboard wired
 start-audio helm             # launch Helm, keyboard -> Helm
+start-audio yoshimi          # launch Yoshimi, keyboard -> Yoshimi (recommended synth)
+start-audio synthv1          # launch synthv1, keyboard -> synthv1
 start-audio helm-arp         # Helm + keyboard -> ArpForge -> Helm
 start-audio ardour|lmms|carla|hydrogen
 start-audio arp [--no-fluid]
-start-audio route <helm|lmms|ardour|carla|hydrogen>
+start-audio route <yoshimi|synthv1|helm|lmms|ardour|carla|hydrogen>
 start-audio status           # sinks, processes, ALSA ports, PipeWire links
 start-audio stop             # stop FluidSynth
 ```
@@ -118,7 +122,7 @@ scripts/test-audio-path   # 3 stages, plays a 0.5 s tone and measures it
 
 `test-audio-path` reports: keyboard port found → keyboard subscribed into the
 synth → synth stream linked to the sink → a 440 Hz tone actually reaches the
-sink (measured from the sink monitor). It cannot check that Helm turns notes
+sink (measured from the sink monitor). It cannot check that a synth turns notes
 into sound — see the first trap below.
 
 ## Traps worth remembering
@@ -129,6 +133,7 @@ into sound — see the first trap below.
   directions. Helm subscribes at startup to *every* hardware input — including
   MPK261 Port B, MIDI and Remote. If pads or faders start misbehaving, that is
   the reason; trim it in Helm's MIDI settings.
+- **Drive ArpForge into Yoshimi (or synthv1), not Helm or ZynAddSubFX.** Helm refuses external MIDI (above). ZynAddSubFX (already installed) also won't do: its ALSA backend grabs the *first* hardware card (`hw:0`, the laptop's ALC285) instead of ALSA `default`, so its audio never reaches the AudioBox. Yoshimi and synthv1 use ALSA `default` → PipeWire → AudioBox.
 - **Ardour on the ALSA backend takes over the AudioBox.** While its engine runs,
   PipeWire cannot use the box — do not run `start-audio jam` simultaneously.
 - **The sink sits at 100 %, gain belongs to the AudioBox knob.** It defaults to

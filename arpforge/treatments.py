@@ -164,3 +164,45 @@ class PatternScope:
     """
     PER_CHORD = "per_chord"
     GLOBAL = "global"
+
+
+# ---------------------------------------------------------------------------
+# Trance gate
+# ---------------------------------------------------------------------------
+# A trance gate is the tempo-locked on/off + velocity "pump" that turns a
+# sustained arpeggio into the driving, gated feel of trance. Each entry is a
+# 16-step grid (one 4/4 bar of 16ths): '.' = rest, anything else = sounding.
+
+TRANCE_PATTERNS: dict[str, str] = {
+    "off":         "................",
+    "offbeat_8":   ".X.X.X.X.X.X.X.X",   # offbeat 8ths — the driving bounce
+    "straight_16": "XXXXXXXXXXXXXXXX",   # full 16th roll — wall of sound
+    "roll":        "X.X.X.X.X.X.XX.X",  # syncopated rolling 16ths
+    "stab":        "X...X...X...X...",   # quarter-note stabs
+}
+
+
+def trance_gate_steps(pattern: str, gate: float = 0.5,
+                      pump: float = 0.0) -> list[RhythmStep]:
+    """Build the 16-step rhythm of a trance gate.
+
+    pattern is a key of TRANCE_PATTERNS (or "off"). gate is the note length
+    (0.05..1.0, absolute). pump (0..1) adds the sidechain "duck": downbeats
+    accented, offbeats ghosted — the breathing of a trance gate.
+    """
+    grid = TRANCE_PATTERNS.get(pattern, TRANCE_PATTERNS["off"])
+    steps: list[RhythmStep] = []
+    for i, ch in enumerate(grid):
+        if ch == ".":
+            steps.append(RhythmStep(active=False))
+        else:
+            acc = 1.0
+            if pump > 0:
+                if i % 4 == 0:       # downbeat — full
+                    acc = 1.0
+                elif i % 2 == 1:     # offbeat — ducked
+                    acc = 1.0 - 0.40 * pump
+                else:                # on-beat — lightly ducked
+                    acc = 1.0 - 0.20 * pump
+            steps.append(RhythmStep(active=True, accent=acc, gate=gate))
+    return steps
