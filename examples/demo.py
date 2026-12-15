@@ -1,4 +1,4 @@
-"""ArpForge engine demo.
+"""Arpinator engine demo.
 
 Runs with zero dependencies:
 

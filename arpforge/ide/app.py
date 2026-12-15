@@ -8,8 +8,8 @@ import sys
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout,
-    QGroupBox, QHBoxLayout, QLabel, QMainWindow, QPushButton, QScrollArea,
-    QSlider, QSpinBox, QVBoxLayout, QWidget,
+    QGroupBox, QHBoxLayout, QLabel, QMainWindow, QMenu, QPushButton,
+    QScrollArea, QSlider, QSpinBox, QToolButton, QVBoxLayout, QWidget,
 )
 
 from ..live import LiveArp
@@ -20,13 +20,19 @@ from .controller import ControllerPanel
 from .widgets import NoteGrid, Piano
 
 
+# Synths Arpinator can route its MIDI out to, switchable from the toolbar.
+# "Approved" = verified to accept aconnect and make sound. yoshimi is the
+# reference (ALSA); synthv1 needs pipewire-jack for audio. Extend freely.
+SYNTH_CHOICES = ["yoshimi", "synthv1"]
+
+
 class MainWindow(QMainWindow):
     def __init__(self, arp: LiveArp | None = None):
         super().__init__()
         self.arp = arp or LiveArp(root=57, scale="natural_minor", bpm=120)
         self._playing = False
 
-        self.setWindowTitle("ArpForge — ArpIDE")
+        self.setWindowTitle("Arpinator — ArpIDE")
         self.resize(1040, 700)
         self.setStyleSheet(
             "QMainWindow, QDockWidget, QWidget { background: #1b1e24; color: #e6e6e6; }"
@@ -85,6 +91,15 @@ class MainWindow(QMainWindow):
         self._build_central()
         self.statusBar().addWidget(self.held_label)
 
+        self.midi_status = QLabel("🎹 MIDI: —")
+        self.audio_status = QLabel("🔊 Audio: —")
+        self.statusBar().addPermanentWidget(self.midi_status)
+        self.statusBar().addPermanentWidget(self.audio_status)
+        self._status_timer = QTimer(self)
+        self._status_timer.setInterval(1000)
+        self._status_timer.timeout.connect(self._update_connection_status)
+        self._status_timer.start()
+
         self.timer = QTimer(self)
         self.timer.setInterval(16)
         self.timer.timeout.connect(self._on_tick)
@@ -114,6 +129,15 @@ class MainWindow(QMainWindow):
         self.sound_btn.setCheckable(True)
         self.sound_btn.toggled.connect(self._toggle_sound)
         h.addWidget(self.sound_btn)
+        self.synth_btn = QToolButton()
+        self.synth_btn.setText("Synth: yoshimi")
+        self.synth_btn.setToolTip("Route Arpinator's MIDI out to this synth")
+        self.synth_btn.setPopupMode(QToolButton.InstantPopup)
+        self._synth_menu = QMenu(self.synth_btn)
+        for s in SYNTH_CHOICES:
+            self._synth_menu.addAction(s, lambda s=s: self._select_synth(s))
+        self.synth_btn.setMenu(self._synth_menu)
+        h.addWidget(self.synth_btn)
         self.midi_in_btn = QPushButton("🎹 MIDI In")
         self.midi_in_btn.setCheckable(True)
         self.midi_in_btn.toggled.connect(self._toggle_midi_in)
@@ -128,6 +152,10 @@ class MainWindow(QMainWindow):
         self.manual_btn.setCheckable(True)
         self.manual_btn.toggled.connect(self._toggle_manual)
         h.addWidget(self.manual_btn)
+        self.panic_btn = QPushButton("😱 Panic")
+        self.panic_btn.setToolTip("Stop all sound — all notes off on every channel")
+        self.panic_btn.clicked.connect(self._panic)
+        h.addWidget(self.panic_btn)
         h.addSpacing(10)
         h.addWidget(self.now_label)
         h.addStretch(1)
@@ -368,13 +396,13 @@ class MainWindow(QMainWindow):
             from ..midi import MidiIn, connect_alsa, disconnect_alsa_all
             import time
             try:
-                self._midi_in = MidiIn("ArpForge In", virtual=True)
+                self._midi_in = MidiIn("Arpinator In", virtual=True)
                 self.arp.midi_in = self._midi_in
-                self.statusBar().showMessage("MIDI in 'ArpForge In' open")
+                self.statusBar().showMessage("MIDI in 'Arpinator In' open")
                 src = dst = None
                 for _ in range(30):  # retry ~3s for the port to appear
                     try:
-                        src, dst = connect_alsa("MPK261 Port A", "ArpForge In")
+                        src, dst = connect_alsa("MPK261 Port A", "Arpinator In")
                         break
                     except Exception:  # noqa: BLE001
                         time.sleep(0.1)
@@ -471,9 +499,9 @@ class MainWindow(QMainWindow):
             from ..midi import MidiOut, AlsaRefused, connect_alsa
             import time
             try:
-                self._midi = MidiOut("ArpForge")
+                self._midi = MidiOut("Arpinator")
                 self.arp.midi_out = self._midi
-                self.statusBar().showMessage("MIDI port 'ArpForge' open")
+                self.statusBar().showMessage("MIDI port 'Arpinator' open")
                 src = dst = None
                 refused: list[str] = []
                 for _ in range(30):  # retry ~3s for the out port to appear
@@ -498,7 +526,7 @@ class MainWindow(QMainWindow):
                     blocked = ", ".join(refused)
                     self.statusBar().showMessage(
                         f"MIDI out open, but {blocked} refused the link — "
-                        "host Helm in Carla (or use LMMS/Ardour) to take ArpForge MIDI")
+                        "host Helm in Carla (or use LMMS/Ardour) to take Arpinator MIDI")
                 else:
                     self.statusBar().showMessage(
                         "MIDI out open, no synth linked")
@@ -516,16 +544,80 @@ class MainWindow(QMainWindow):
                 self._midi = None
             self.statusBar().showMessage("MIDI out off")
 
+    def _select_synth(self, target) -> None:
+        """Route Arpinator's MIDI out to the chosen synth (Sound must be ON)."""
+        if not target:
+            return
+        self.synth_btn.setText(f"Synth: {target}")
+        if self._midi is None:
+            self.statusBar().showMessage("turn on 🔊 Sound first")
+            return
+        from ..midi import AlsaRefused, connect_alsa, disconnect_alsa_all
+        for s in SYNTH_CHOICES:
+            try:
+                disconnect_alsa_all("RtMidiOut", s)
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            connect_alsa("RtMidiOut", target)
+            self.synth_btn.setText(f"Synth: {target} ✓")
+            self.statusBar().showMessage(f"Arpinator → {target}")
+        except AlsaRefused:
+            self.statusBar().showMessage(f"{target} refused the link (read-only port)")
+        except Exception:  # noqa: BLE001
+            self.statusBar().showMessage(f"{target} not running — start it, then pick again")
+
+    def _panic(self) -> None:
+        """Stop everything: clear held notes + all-notes-off to the synth."""
+        self.arp.clear()   # clears held/down + all notes off + refresh
+        if self._midi is not None:
+            self._midi.panic()   # CC 123 all-notes-off on every channel
+        self.statusBar().showMessage("panic — held cleared, all notes off")
+
+    def _update_connection_status(self) -> None:
+        midi_ok, audio_ok = self._check_connections()
+        self.midi_status.setText("🎹 MPK261 ✓" if midi_ok else "🎹 MIDI —")
+        self.midi_status.setStyleSheet("color: #00d1b2" if midi_ok else "color: #6a7280")
+        self.audio_status.setText("🔊 AudioBox ✓" if audio_ok else "🔊 Audio —")
+        self.audio_status.setStyleSheet("color: #00d1b2" if audio_ok else "color: #6a7280")
+
+    def _check_connections(self):
+        """Return (midi_ok, audio_ok): keyboard wired into Arpinator, AudioBox is sink."""
+        midi_ok = False
+        audio_ok = False
+        try:
+            import subprocess
+            seq = subprocess.run(["cat", "/proc/asound/seq/clients"],
+                                 capture_output=True, text=True).stdout
+            lines = seq.splitlines()
+            for i, ln in enumerate(lines):
+                if "Arpinator In" in ln:
+                    for j in range(i + 1, min(i + 4, len(lines))):
+                        if "Connected From" in lines[j]:
+                            midi_ok = True
+                            break
+                    break
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            import subprocess
+            sink = subprocess.run(["pactl", "get-default-sink"],
+                                  capture_output=True, text=True).stdout.strip()
+            audio_ok = "PreSonus" in sink or "AudioBox" in sink
+        except Exception:  # noqa: BLE001
+            pass
+        return midi_ok, audio_ok
+
     def _save(self) -> None:
         path, _ = QFileDialog.getSaveFileName(
-            self, "Save patch", "", "ArpForge patch (*.json)")
+            self, "Save patch", "", "Arpinator patch (*.json)")
         if path:
             self.arp.save_patch(path)
             self.statusBar().showMessage(f"saved {path}")
 
     def _load(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
-            self, "Load patch", "", "ArpForge patch (*.json)")
+            self, "Load patch", "", "Arpinator patch (*.json)")
         if path:
             self.arp.load_patch(path)
             self._sync_widgets()

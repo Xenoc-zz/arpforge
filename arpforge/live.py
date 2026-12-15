@@ -102,7 +102,7 @@ class LiveArp:
         self._step_index = 0
         self.last_note: int | None = None
         self.last_cc: int | None = None
-        self._sounding: dict[int, int] = {}        # note -> note-off tick
+        self._sounding: dict[int, list[int]] = {}  # note -> note-off ticks (one per note-on)
         self._pending_onsets: list[tuple] = []     # (on_tick, note, vel, dur)
         self._learn_targets: list[str] = []
         self._learn_macro: str | None = None
@@ -285,8 +285,9 @@ class LiveArp:
         self.pattern.steps[index] = step if step is not None else _Step(rest=True)
 
     def _all_notes_off(self) -> None:
-        for note in list(self._sounding):
-            self._send(NoteOff(note))
+        for note, offs in list(self._sounding.items()):
+            for _ in offs:
+                self._send(NoteOff(note))
         self._sounding.clear()
         self._pending_onsets.clear()
 
@@ -351,16 +352,24 @@ class LiveArp:
             self._last_tick = now_tick
             self._all_notes_off()
 
-        for note in [n for n, off in self._sounding.items() if off <= now_tick]:
-            self._send(NoteOff(note))
-            del self._sounding[note]
+        for note in list(self._sounding):
+            offs = self._sounding[note]
+            due = 0
+            while due < len(offs) and offs[due] <= now_tick:
+                due += 1
+            for _ in range(due):
+                self._send(NoteOff(note))
+            if due == len(offs):
+                del self._sounding[note]
+            else:
+                self._sounding[note] = offs[due:]
 
         still = []
         for item in self._pending_onsets:
             on_tick, note, vel, dur = item
             if on_tick <= now_tick:
                 self._send(NoteOn(note, vel))
-                self._sounding[note] = on_tick + dur
+                self._sounding.setdefault(note, []).append(on_tick + dur)
             else:
                 still.append(item)
         self._pending_onsets = still

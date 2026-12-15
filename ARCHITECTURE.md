@@ -1,4 +1,4 @@
-# ArpForge — Architecture
+# Arpinator — Architecture
 
 ## Goal
 

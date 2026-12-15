@@ -6,7 +6,7 @@ pieces wire together. You do **not** need to run a separate JACK server.
 ## The stack, bottom to top
 
 ```
-LMMS · FluidSynth · ArpForge · browsers · games
+LMMS · FluidSynth · Arpinator · browsers · games
         │   (apps talk to one of these APIs)
         ▼
 ┌─────────────────────────────────────────────────┐
@@ -42,15 +42,15 @@ ALSA-MIDI devices but it's a second, separate view of the same wires.
 | PreSonus AudioBox USB 96 | default sink `…iec958-stereo` | digital out, 48 kHz |
 | FluidSynth | `-a pipewire -m alsa_seq` | quick-play synth (default-GM.sf3) |
 | LMMS | DAW | must enable ALSA-seq MIDI input (below) |
-| ArpForge | virtual MIDI out `ArpForge` | self-connects via `pw-link` |
+| Arpinator | virtual MIDI out `Arpinator` | self-connects via `pw-link` |
 
 ## Using `start-audio`
 
 ```bash
 start-audio              # stack up, AudioBox default, FluidSynth + LMMS, MPK261→FluidSynth
 start-audio status       # show ports, links, default sink
-start-audio route lmms   # ArpForge MIDI → LMMS
-start-audio route fluid  # ArpForge MIDI → FluidSynth (default)
+start-audio route lmms   # Arpinator MIDI → LMMS
+start-audio route fluid  # Arpinator MIDI → FluidSynth (default)
 start-audio stop         # stop FluidSynth
 NO_LMMS=1 start-audio    # quick jam, skip LMMS
 ```
@@ -62,10 +62,10 @@ rebuild notes (packages, versions, gotchas) are in [`SETUP.md`](SETUP.md).
 Two common flows:
 
 **Jam** — `start-audio`, then play the MPK261 (→ FluidSynth → AudioBox), or run
-ArpForge and click **🔊 Sound** (auto-connects to FluidSynth).
+Arpinator and click **🔊 Sound** (auto-connects to FluidSynth).
 
 **DAW session** — `start-audio` (LMMS starts too), then `start-audio route lmms`
-once ArpForge is running with **🔊 Sound** on, so the arpeggiated notes play
+once Arpinator is running with **🔊 Sound** on, so the arpeggiated notes play
 LMMS's own instruments instead of FluidSynth.
 
 ## One manual step in LMMS

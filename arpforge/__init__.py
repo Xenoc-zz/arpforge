@@ -1,4 +1,4 @@
-"""ArpForge — a scale/chord-aware arpeggiator engine for prog rock & melodic metal.
+"""Arpinator — a scale/chord-aware arpeggiator engine for prog rock & melodic metal.
 
 The core package is pure Python (stdlib only, zero dependencies). It models
 musical time in ticks, resolves patterns against a harmonic context, and emits

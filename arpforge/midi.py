@@ -15,7 +15,7 @@ from .events import ControlChange, Event, NoteOff, NoteOn
 class MidiOut:
     """Opens a virtual ALSA MIDI port and sends engine events out of it."""
 
-    def __init__(self, port_name: str = "ArpForge", virtual: bool = True):
+    def __init__(self, port_name: str = "Arpinator", virtual: bool = True):
         import mido
         self._mido = mido
         self._port = mido.open_output(port_name, virtual=virtual)
@@ -56,7 +56,7 @@ class MidiIn:
     * ``("cc", (control, value))``
     """
 
-    def __init__(self, port_name: str = "ArpForge In", virtual: bool = True):
+    def __init__(self, port_name: str = "Arpinator In", virtual: bool = True):
         import mido
         self._mido = mido
         self._port = mido.open_input(port_name, virtual=virtual)

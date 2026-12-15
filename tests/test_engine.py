@@ -1,4 +1,4 @@
-"""Tests for the ArpForge core engine (pure, stdlib-only)."""
+"""Tests for the Arpinator core engine (pure, stdlib-only)."""
 import unittest
 
 from arpforge import (

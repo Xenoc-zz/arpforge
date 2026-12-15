@@ -1,4 +1,4 @@
-"""ArpForge fullscreen visualizer — reacts to the arp's OSC output.
+"""Arpinator fullscreen visualizer — reacts to the arp's OSC output.
 
 Run the arp with OSC out, then launch this:
 
@@ -88,7 +88,7 @@ def main(argv=None) -> int:
 
     app = QApplication(args)
     win = Visualizer(port)
-    win.setWindowTitle("ArpForge (Mjaupeggio) — Visualizer")
+    win.setWindowTitle("Arpinator (Mjaupeggio) — Visualizer")
     win.resize(1280, 720)
     if fullscreen:
         win.showFullScreen()

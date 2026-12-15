@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# start-audio — session manager for the ArpForge audio/MIDI rig.
+# start-audio — session manager for the Arpinator audio/MIDI rig.
 #
 # Restored script: the original lived only on the old laptop and was lost with
 # it, so this is rebuilt from docs/AUDIO.md, docs/AUDIO-COOKBOOK.md and
-# ArpForge_Milestone.md. Audio goes through PipeWire; MIDI is routed with the
-# ALSA sequencer (aconnect) because ArpForge's rtmidi ports only appear there,
+# Arpinator_Milestone.md. Audio goes through PipeWire; MIDI is routed with the
+# ALSA sequencer (aconnect) because Arpinator's rtmidi ports only appear there,
 # with keyboard and synth ports found by name.
 #
 # Install:  install -m755 scripts/start-audio ~/.local/bin/start-audio
@@ -15,18 +15,18 @@
 #   start-audio route <fluid|helm|yoshimi|synthv1|lmms|ardour|carla|hydrogen|...>
 #
 # Profiles: jam ardour lmms carla helm surge yoshimi synthv1 helm-arp surge-arp arp
-#   start-audio arp [yoshimi|synthv1]  # synth + keyboard→ArpForge→synth, no double notes
+#   start-audio arp [yoshimi|synthv1]  # synth + keyboard→Arpinator→synth, no double notes
 #
 # Environment:
 #   KEYBOARD=MPK261   ALSA port substring for the keyboard
-#   ARP=ArpForge      ALSA port substring for ArpForge
+#   ARP=Arpinator      ALSA port substring for Arpinator
 #   SF3=/usr/share/sounds/sf3/default-GM.sf3
 #   NO_FLUID=1        never start FluidSynth
 set -uo pipefail
 
 SF3="${SF3:-/usr/share/sounds/sf3/default-GM.sf3}"
 KEYBOARD="${KEYBOARD:-MPK261}"
-ARP="${ARP:-ArpForge}"
+ARP="${ARP:-Arpinator}"
 NO_FLUID="${NO_FLUID:-0}"
 LOGDIR="${LOGDIR:-/tmp}"
 
@@ -173,7 +173,7 @@ route_to() {
     local target="$1" src dst sub
     src=$(wait_port -o "$ARP" 5)
     if [ -z "$src" ]; then
-        warn "ArpForge output not found — start ArpForge and enable 🔊 Sound first."
+        warn "Arpinator output not found — start Arpinator and enable 🔊 Sound first."
         return 1
     fi
     sub=$(synth_substr "$target")
@@ -182,7 +182,7 @@ route_to() {
         warn "no input port matching '$sub' — is $target running with an ALSA-seq MIDI input?"
         return 1
     fi
-    connect_port "$src" "$dst" "ArpForge → $target"
+    connect_port "$src" "$dst" "Arpinator → $target"
 }
 
 wire_keyboard() {
@@ -348,11 +348,11 @@ cmd_status() {
     say "── ALSA sequencer ports ──"
     aconnect -l 2>/dev/null | sed 's/^/  /'
     say
-    say "── ArpForge / keyboard ports ──"
+    say "── Arpinator / keyboard ports ──"
     local a k
     a=$(find_port -o "$ARP")
     k=$(find_keyboard)
-    say "  ArpForge out: ${a:-not found}"
+    say "  Arpinator out: ${a:-not found}"
     say "  keyboard out: ${k:-not found}"
     if have pw-link; then
         say

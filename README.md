@@ -1,4 +1,4 @@
-# ArpForge
+# Arpinator
 
 An **Anchor + Movement** arpeggiator for progressive rock and melodic metal,
 borrowing the best ideas from trance and hip-hop arpeggios.
@@ -36,7 +36,7 @@ uv run python -m arpforge live --sync jack --connect fluid
 uv run python -m arpforge live --osc 9000 --connect fluid
 ```
 
-`--connect <substr>` auto-links the ArpForge MIDI port to the first PipeWire
+`--connect <substr>` auto-links the Arpinator MIDI port to the first PipeWire
 input whose name contains `<substr>` (e.g. `fluid`, `carla`, a plugin name).
 
 ## ArpIDE (GUI)
@@ -56,7 +56,7 @@ uv run python -m arpforge.ide
 
 **To hear sound:** start a synth first (e.g. `fluidsynth -a pipewire -m alsa_seq
 /usr/share/sounds/sf3/default-GM.sf3`), then toggle **🔊 Sound** in the toolbar —
-it opens the `ArpForge` MIDI port and auto-connects to the first synth it finds.
+it opens the `Arpinator` MIDI port and auto-connects to the first synth it finds.
 
 (Run with `--screenshot FILE` to render the window offscreen to a PNG — used for
 the screenshots in this repo.)

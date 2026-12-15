@@ -1,14 +1,14 @@
-# ArpForge (Mjaupeggio) — Milestone & Rebuild Specification
+# Arpinator (Mjaupeggio) — Milestone & Rebuild Specification
 
 > **This document is written for AI agents, not humans.** It is the single source
-> of truth to understand, rebuild, and extend the ArpForge project. Read it fully
+> of truth to understand, rebuild, and extend the Arpinator project. Read it fully
 > before touching code.
 
 ---
 
 ## 1. What this is
 
-**ArpForge** is a live MIDI arpeggiator for progressive rock, melodic metal, and
+**Arpinator** is a live MIDI arpeggiator for progressive rock, melodic metal, and
 trance. It turns a held chord into a musical arpeggio and sends it out as MIDI
 (never audio) to a synth or DAW.
 
@@ -17,7 +17,7 @@ Three non-negotiable requirements that shape every decision:
 1. **The engine is pure and deterministic** — core modules import *only* the
    Python standard library. Given the same inputs it always produces the same
    output. MIDI/OSC/GUI are lazy-imported, optional layers.
-2. **MIDI-only output** — ArpForge never makes sound; it emits MIDI events.
+2. **MIDI-only output** — Arpinator never makes sound; it emits MIDI events.
 3. **No hardcoding** — every tweakable value is a `Parameter`, and every
    parameter is MIDI-learnable (CC → parameter) and saved/restored as JSON.
 
@@ -27,7 +27,7 @@ Platform: **Linux only** (PipeWire / ALSA / JACK). Package manager: **uv**.
 
 ## 2. The core concept: Anchor + Movement
 
-This is the single most important idea and the reason ArpForge is not just
+This is the single most important idea and the reason Arpinator is not just
 another note-order arpeggiator.
 
 A pattern is built from two layers over N steps (default 16):
@@ -172,10 +172,10 @@ updates widgets whose value actually changed (diffing), to avoid hammering Qt.
 - **Parameter panels**: Anchor / Movement / Global / Progression / Modifiers
   (rhythm mode+amount, octave mode+amount, tone selector, octave spread, rhythm
   pattern dropdown, New Seed).
-- **🔊 Sound** = open `MidiOut("ArpForge")` + `connect_alsa("RtMidiOut", target)`
+- **🔊 Sound** = open `MidiOut("Arpinator")` + `connect_alsa("RtMidiOut", target)`
   (tries `fluid, synth, carla, ardour, lmms`).
-- **🎹 MIDI In** = open `MidiIn("ArpForge In")` + `connect_alsa("MPK261 Port A",
-  "ArpForge In")` + drop the direct `MPK261 → synth` link. Turning it OFF
+- **🎹 MIDI In** = open `MidiIn("Arpinator In")` + `connect_alsa("MPK261 Port A",
+  "Arpinator In")` + drop the direct `MPK261 → synth` link. Turning it OFF
   reconnects `MPK261 → FluidSynth`.
 - Patches save/load as JSON (`root, scale, params`).
 
@@ -244,7 +244,7 @@ helm-arp, surge-arp, arp [--no-fluid], status, stop, route <name>`. It:
    kernel 7.0.0-43 crashed PipeWire; boot the 6.17 kernel.)
 3. **FluidSynth needs `-s`** (server mode) or it reads EOF from stdin and exits.
 4. **Juce synths auto-connect** to MIDI — can't be fully controlled from
-   ArpForge; disable their MIDI input in the synth if you want arp-only.
+   Arpinator; disable their MIDI input in the synth if you want arp-only.
 5. **OSC encoder must null-terminate** strings and type tags before 4-byte
    padding (`_pad`), or the decoder can't parse them.
 6. **`os._exit()` at the end of the GUI `main()`** avoids a PySide6 shutdown

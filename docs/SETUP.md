@@ -18,7 +18,7 @@ everything below was rebuilt from scratch and verified piece by piece.
 | Keyboard | AKAI MPK261, USB `09e8:0025`, ALSA client with Port A/B/MIDI/Remote |
 
 MIDI is routed through the **ALSA sequencer** (`aconnect`), not `pw-link`:
-ArpForge's rtmidi ports only exist in that view, and routing ALSA-MIDI through
+Arpinator's rtmidi ports only exist in that view, and routing ALSA-MIDI through
 PipeWire has crashed this stack before.
 
 ## Installed with apt
@@ -92,7 +92,7 @@ start-audio                  # jam: Helm (FluidSynth only if installed), keyboar
 start-audio helm             # launch Helm, keyboard -> Helm
 start-audio yoshimi          # launch Yoshimi, keyboard -> Yoshimi (recommended synth)
 start-audio synthv1          # launch synthv1, keyboard -> synthv1
-start-audio helm-arp         # Helm + keyboard -> ArpForge -> Helm
+start-audio helm-arp         # Helm + keyboard -> Arpinator -> Helm
 start-audio ardour|lmms|carla|hydrogen
 start-audio arp [--no-fluid]
 start-audio route <yoshimi|synthv1|helm|lmms|ardour|carla|hydrogen>
@@ -102,9 +102,9 @@ start-audio stop             # stop FluidSynth
 
 Facts that shaped the script:
 
-- **ArpForge's port only appears in `aconnect -l`.** rtmidi virtual ports are
+- **Arpinator's port only appears in `aconnect -l`.** rtmidi virtual ports are
   invisible to `aconnect -i`/`-o`, so the script parses `-l` and prefers an
-  *exact* port-name match — `ArpForge`, never the `ArpForge In` shadow.
+  *exact* port-name match — `Arpinator`, never the `Arpinator In` shadow.
 - **GUI apps publish their MIDI port a second or two after launch.** The script
   polls for it (`wait_port`, up to 10 s) instead of failing once.
 - **MPK261 Port A is keys/pads.** Over USB it is `MPK261 Port A`; through a
@@ -133,7 +133,7 @@ into sound — see the first trap below.
   directions. Helm subscribes at startup to *every* hardware input — including
   MPK261 Port B, MIDI and Remote. If pads or faders start misbehaving, that is
   the reason; trim it in Helm's MIDI settings.
-- **Drive ArpForge into Yoshimi (or synthv1), not Helm or ZynAddSubFX.** Helm refuses external MIDI (above). ZynAddSubFX (already installed) also won't do: its ALSA backend grabs the *first* hardware card (`hw:0`, the laptop's ALC285) instead of ALSA `default`, so its audio never reaches the AudioBox. Yoshimi and synthv1 use ALSA `default` → PipeWire → AudioBox.
+- **Drive Arpinator into Yoshimi (or synthv1), not Helm or ZynAddSubFX.** Helm refuses external MIDI (above). ZynAddSubFX (already installed) also won't do: its ALSA backend grabs the *first* hardware card (`hw:0`, the laptop's ALC285) instead of ALSA `default`, so its audio never reaches the AudioBox. Yoshimi and synthv1 use ALSA `default` → PipeWire → AudioBox.
 - **Ardour on the ALSA backend takes over the AudioBox.** While its engine runs,
   PipeWire cannot use the box — do not run `start-audio jam` simultaneously.
 - **The sink sits at 100 %, gain belongs to the AudioBox knob.** It defaults to

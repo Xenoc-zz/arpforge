@@ -13,7 +13,7 @@ import time
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(prog="arpforge", description="ArpForge arpeggiator")
+    parser = argparse.ArgumentParser(prog="arpforge", description="Arpinator arpeggiator")
     sub = parser.add_subparsers(dest="cmd")
 
     sub.add_parser("list", help="list available presets")
@@ -21,7 +21,7 @@ def main(argv=None) -> int:
     play = sub.add_parser("play", help="play a preset loop live")
     play.add_argument("preset", help="preset name")
     play.add_argument("--bpm", type=float, default=None, help="override tempo")
-    play.add_argument("--port", default="ArpForge", help="MIDI port name")
+    play.add_argument("--port", default="Arpinator", help="MIDI port name")
     play.add_argument("--connect", metavar="SUBSTR",
                       help="auto-connect the MIDI port to a PipeWire input matching SUBSTR")
     play.add_argument("--seconds", type=float, default=None,
@@ -94,8 +94,8 @@ def _run_live(args) -> int:
     from .live import LiveArp
     from .midi import MidiIn, MidiOut, connect_pipewire
 
-    midi_out = MidiOut("ArpForge")
-    midi_in = MidiIn("ArpForge In")
+    midi_out = MidiOut("Arpinator")
+    midi_in = MidiIn("Arpinator In")
 
     clock = None
     if args.sync == "jack":
@@ -118,10 +118,10 @@ def _run_live(args) -> int:
     print(f"live arp: root={args.root} scale={args.scale} bpm={args.bpm} "
           f"sync={args.sync}")
     if args.connect:
-        src, dst = connect_pipewire("ArpForge", args.connect)
+        src, dst = connect_pipewire("Arpinator", args.connect)
         print(f"out: {src} -> {dst}")
     if args.in_substr:
-        src, dst = connect_pipewire(args.in_substr, "ArpForge In")
+        src, dst = connect_pipewire(args.in_substr, "Arpinator In")
         print(f"in:  {src} -> {dst}")
     if args.learn:
         print(f"MIDI-learn queued for: {', '.join(args.learn)} — "

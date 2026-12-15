@@ -1,6 +1,6 @@
 """Treatments: rhythm patterns, chord-tone selection, octave spread.
 
-Ported from the arpeggiator-mjau project and adapted to ArpForge's
+Ported from the arpeggiator-mjau project and adapted to Arpinator's
 Anchor+Movement engine. Pure data / pure functions — no side effects.
 """
 from __future__ import annotations
