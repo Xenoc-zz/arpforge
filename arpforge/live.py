@@ -29,6 +29,25 @@ DEFAULT_MAPPINGS = "~/.config/arpforge/mappings.json"
 DEFAULT_STATE = "~/.config/arpforge/state.json"
 DEFAULT_SCENES = "~/.config/arpforge/scenes.json"
 
+# Sensible default CC -> parameter map for the MPK261 (mod wheel + faders + knobs).
+# CC numbers are MPK261-configurable; tweakable via the 🔗 MIDI-learn buttons.
+# 1 = mod wheel, 64 = sustain pedal, 12-19 = faders, 70-74 = knobs.
+DEFAULT_CC_MAP = {
+    "trance_pump": 1,
+    "gate": 12,
+    "density": 13,
+    "velocity": 14,
+    "swing": 15,
+    "octave_amount": 16,
+    "rhythm_amount": 17,
+    "humanize": 18,
+    "shape": 70,
+    "octaves": 71,
+    "trance_gate": 72,
+    "trance_gate_len": 73,
+    "anchor_pattern": 74,
+}
+
 # params whose change requires regenerating the pattern (vs. applied live)
 _REGEN = {"steps", "anchor_pattern", "anchor_notes", "shape", "density",
           "octaves", "anchor_on", "seed", "rhythm_mode", "rhythm_amount",
@@ -109,6 +128,9 @@ class LiveArp:
         self._learn_macro: str | None = None
         self._learn_progression = False
         self.progression_cc: int | None = None
+        self.scene_trigger_cc: int | None = 64   # sustain pedal -> next scene
+        self._learn_scene_trigger = False
+        self.scene_index = -1
         self._last_tick = 0
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -129,6 +151,24 @@ class LiveArp:
     def learn_progression(self) -> None:
         """Bind the next incoming CC to the progression preset selector."""
         self._learn_progression = True
+
+    def learn_scene_trigger(self) -> None:
+        """Bind the next incoming CC to "recall next scene" (footswitch/pad)."""
+        self._learn_scene_trigger = True
+
+    def apply_default_mappings(self) -> None:
+        """Bind a sensible default CC map for the MPK261."""
+        self.params.set_bindings(dict(DEFAULT_CC_MAP))
+        if self.mappings_path:
+            self.save_mappings(self.mappings_path)
+
+    def _recall_next_scene(self) -> None:
+        """Recall the next saved scene (cycling)."""
+        names = self.list_scenes()
+        if not names:
+            return
+        self.scene_index = (self.scene_index + 1) % len(names)
+        self.recall_scene(names[self.scene_index])
 
     def note_on(self, note: int) -> None:
         mode = self.params.get("hold_mode")
@@ -176,6 +216,13 @@ class LiveArp:
 
     def on_cc(self, cc: int, value: int) -> None:
         self.last_cc = cc
+        if self._learn_scene_trigger:
+            self.scene_trigger_cc = cc
+            self._learn_scene_trigger = False
+            if self.mappings_path:
+                self.save_mappings(self.mappings_path)
+        if self.scene_trigger_cc is not None and cc == self.scene_trigger_cc and value >= 64:
+            self._recall_next_scene()
         if self._learn_macro is not None:
             self.macros.learn(self._learn_macro, cc)
             self._learn_macro = None
@@ -568,6 +615,7 @@ class LiveArp:
             "bars_per_chord": self.bars_per_chord,
             "progression_on": self.progression_on,
             "progression_cc": self.progression_cc,
+            "scene_trigger_cc": self.scene_trigger_cc,
             "manual": self.manual,
             "manual_pattern": ([asdict(s) for s in self.pattern.steps]
                                if self.manual else None),
@@ -592,6 +640,7 @@ class LiveArp:
         self.bars_per_chord = data.get("bars_per_chord", 1)
         self.progression_on = data.get("progression_on", False)
         self.progression_cc = data.get("progression_cc")
+        self.scene_trigger_cc = data.get("scene_trigger_cc")
         self.manual = bool(data.get("manual", False))
         mp = data.get("manual_pattern")
         self._prog_idx = -1
