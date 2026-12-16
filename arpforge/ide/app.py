@@ -9,7 +9,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout,
     QGroupBox, QHBoxLayout, QLabel, QMainWindow, QMenu, QPushButton,
-    QScrollArea, QSlider, QSpinBox, QToolButton, QVBoxLayout, QWidget,
+    QScrollArea, QSlider, QSpinBox, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
 from ..live import LiveArp
@@ -167,24 +167,48 @@ class MainWindow(QMainWindow):
         outer.setContentsMargins(6, 6, 6, 6)
         outer.setSpacing(4)
 
-        # controls area (top, ~80%): performance + studio panels side by side
-        controls = QHBoxLayout()
-        controls.setSpacing(6)
-        controls.addWidget(self._scroll(self.controller), 1)
-        controls.addWidget(self._scroll(self.params_panel), 1)
-        outer.addLayout(controls, 4)
+        # global transport (always visible in every mode)
+        outer.addLayout(self._build_transport_row())
 
-        # bottom: transport + keyboard (left) | note grid / animation (right)
-        bottom = QHBoxLayout()
-        bottom.setSpacing(6)
-        left = QVBoxLayout()
-        left.setSpacing(4)
-        left.addLayout(self._build_transport_row())
-        left.addWidget(self.piano, 1)
-        bottom.addLayout(left, 3)
-        bottom.addWidget(self.note_grid, 2)
-        outer.addLayout(bottom, 1)
+        self.tabs = QTabWidget()
 
+        # Compose: studio panel + note grid + piano
+        compose = QWidget()
+        cl = QVBoxLayout(compose)
+        cl.setContentsMargins(0, 4, 0, 0)
+        cl.setSpacing(4)
+        cl.addWidget(self._scroll(self.params_panel), 3)
+        grid_row = QHBoxLayout()
+        grid_row.setSpacing(6)
+        grid_row.addWidget(self.piano, 3)
+        grid_row.addWidget(self.note_grid, 2)
+        cl.addLayout(grid_row, 1)
+        self.tabs.addTab(compose, "✏️ Compose")
+
+        # Live: the performance surface
+        live = QWidget()
+        ll = QVBoxLayout(live)
+        ll.setContentsMargins(0, 4, 0, 0)
+        ll.addWidget(self._scroll(self.controller), 1)
+        self.tabs.addTab(live, "🎛️ Live")
+
+        # Setup: rig wiring + MIDI-learn guide
+        setup = QWidget()
+        sl = QVBoxLayout(setup)
+        sl.setContentsMargins(12, 12, 12, 12)
+        sl.setSpacing(6)
+        t = QLabel("Setup")
+        t.setStyleSheet("color: #00d1b2; font-weight: bold; font-size: 15px;")
+        sl.addWidget(t)
+        sl.addWidget(QLabel("• Synth — the toolbar dropdown (after 🔊 Sound) routes Arpinator's MIDI."))
+        sl.addWidget(QLabel("• Keyboard — 🎹 MIDI In ON; the 🎹 light (bottom bar) shows MPK261 is wired in."))
+        sl.addWidget(QLabel("• Audio — the 🔊, light shows the AudioBox is the output."))
+        sl.addWidget(QLabel("• Launch synths:  start-audio arp yoshimi"))
+        sl.addWidget(QLabel("• MIDI-learn — in the 🎛️ Live tab, click 🔗 on a control, then move a knob/fader/pad on the MPK261."))
+        sl.addStretch(1)
+        self.tabs.addTab(setup, "🔧 Setup")
+
+        outer.addWidget(self.tabs, 1)
         self.setCentralWidget(central)
 
     @staticmethod
