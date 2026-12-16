@@ -27,6 +27,7 @@ from .pattern import Pattern
 
 DEFAULT_MAPPINGS = "~/.config/arpforge/mappings.json"
 DEFAULT_STATE = "~/.config/arpforge/state.json"
+DEFAULT_SCENES = "~/.config/arpforge/scenes.json"
 
 # params whose change requires regenerating the pattern (vs. applied live)
 _REGEN = {"steps", "anchor_pattern", "anchor_notes", "shape", "density",
@@ -480,6 +481,76 @@ class LiveArp:
         if isinstance(self._clock, TempoClock):
             self._clock.bpm = self.params.get("bpm")
         self._refresh()
+
+    # --- scenes (named snapshots) -----------------------------------------
+    def snapshot_scene(self) -> dict:
+        """Current arp state as a scene dict (params + progression + root/scale)."""
+        return {
+            "root": self.root,
+            "scale": self.scale,
+            "params": self.params.snapshot(),
+            "progression": [list(c) for c in self.progression],
+            "bars_per_chord": self.bars_per_chord,
+            "progression_on": self.progression_on,
+        }
+
+    def apply_scene(self, scene: dict) -> None:
+        """Apply a scene dict and refresh the pattern."""
+        self.root = scene.get("root", self.root)
+        self.scale = scene.get("scale", self.scale)
+        self.params.restore(scene.get("params", {}))
+        self.progression = [tuple(c) for c in scene.get("progression", [])]
+        self.bars_per_chord = scene.get("bars_per_chord", 1)
+        self.progression_on = scene.get("progression_on", False)
+        self._prog_idx = -1
+        if isinstance(self._clock, TempoClock):
+            self._clock.bpm = self.params.get("bpm")
+        self._refresh()
+
+    def _scenes_path(self, path: str | None = None) -> str:
+        return os.path.expanduser(path or DEFAULT_SCENES)
+
+    def load_scenes(self, path: str | None = None) -> dict:
+        p = self._scenes_path(path)
+        if not os.path.exists(p):
+            return {}
+        try:
+            with open(p) as f:
+                data = json.load(f)
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def list_scenes(self, path: str | None = None) -> list[str]:
+        return sorted(self.load_scenes(path).keys())
+
+    def save_scene(self, name: str, path: str | None = None) -> None:
+        name = (name or "").strip()
+        if not name:
+            return
+        scenes = self.load_scenes(path)
+        scenes[name] = self.snapshot_scene()
+        p = self._scenes_path(path)
+        os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
+        with open(p, "w") as f:
+            json.dump(scenes, f, indent=2)
+
+    def recall_scene(self, name: str, path: str | None = None) -> bool:
+        scenes = self.load_scenes(path)
+        if name not in scenes:
+            return False
+        self.apply_scene(scenes[name])
+        return True
+
+    def delete_scene(self, name: str, path: str | None = None) -> bool:
+        scenes = self.load_scenes(path)
+        if name not in scenes:
+            return False
+        del scenes[name]
+        p = self._scenes_path(path)
+        with open(p, "w") as f:
+            json.dump(scenes, f, indent=2)
+        return True
 
     # --- state (autosave everything) -------------------------------------
     def save_state(self, path: str | None = None) -> str:
