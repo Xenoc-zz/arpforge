@@ -438,7 +438,7 @@ class LiveArp:
         step_ticks = self._step_ticks()
         self.last_note = step.pitch
 
-        velocity = self.params.get("velocity")
+        velocity = self.params.get("velocity") * step.velocity
         humanize = self.params.get("humanize")
         delay = swing_offset(self._step_index, self.params.get("swing"), step_ticks)
         if humanize > 0:
