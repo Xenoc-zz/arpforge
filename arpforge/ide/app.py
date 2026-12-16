@@ -185,10 +185,11 @@ class MainWindow(QMainWindow):
         cl.addLayout(grid_row, 1)
         self.tabs.addTab(compose, "✏️ Compose")
 
-        # Live: the performance surface
+        # Live: scenes + the performance surface
         live = QWidget()
         ll = QVBoxLayout(live)
         ll.setContentsMargins(0, 4, 0, 0)
+        ll.addWidget(self._build_scenes())
         ll.addWidget(self._scroll(self.controller), 1)
         self.tabs.addTab(live, "🎛️ Live")
 
@@ -205,6 +206,10 @@ class MainWindow(QMainWindow):
         sl.addWidget(QLabel("• Audio — the 🔊, light shows the AudioBox is the output."))
         sl.addWidget(QLabel("• Launch synths:  start-audio arp yoshimi"))
         sl.addWidget(QLabel("• MIDI-learn — in the 🎛️ Live tab, click 🔗 on a control, then move a knob/fader/pad on the MPK261."))
+        map_btn = QPushButton("⚡ Apply default MPK261 mapping")
+        map_btn.clicked.connect(self._apply_default_mapping)
+        sl.addWidget(map_btn)
+        sl.addWidget(QLabel("  (mod wheel→pump, faders→gate/density/velocity…, knobs→shape/trance gate)"))
         sl.addStretch(1)
         self.tabs.addTab(setup, "🔧 Setup")
 
@@ -349,6 +354,78 @@ class MainWindow(QMainWindow):
     def _build_controller(self) -> None:
         """The performance surface (macros + params, MIDI-learnable)."""
         self.controller = ControllerPanel(self.arp)
+
+    def _build_scenes(self) -> QWidget:
+        """Scenes: save/recall named arp snapshots (live-triggerable)."""
+        panel = QWidget()
+        v = QVBoxLayout(panel)
+        v.setContentsMargins(6, 4, 6, 4)
+        v.setSpacing(4)
+        title = QLabel("SCENES")
+        title.setStyleSheet("color: #00d1b2; font-weight: bold; font-size: 13px; padding: 2px;")
+        v.addWidget(title)
+        row = QHBoxLayout()
+        row.setSpacing(4)
+        self.scene_combo = QComboBox()
+        self.scene_combo.setEditable(True)
+        self.scene_combo.addItems(self.arp.list_scenes())
+        self.scene_combo.setToolTip("Type a name and Save, or pick one and Recall")
+        row.addWidget(self.scene_combo, 1)
+        save_btn = QPushButton("💾 Save")
+        save_btn.clicked.connect(self._save_scene)
+        row.addWidget(save_btn)
+        recall_btn = QPushButton("▶ Recall")
+        recall_btn.clicked.connect(self._recall_scene)
+        row.addWidget(recall_btn)
+        v.addLayout(row)
+        del_btn = QPushButton("🗑 Delete scene")
+        del_btn.clicked.connect(self._delete_scene)
+        v.addWidget(del_btn)
+        next_btn = QPushButton("🎯 Learn 'next scene' (pedal/pad)")
+        next_btn.clicked.connect(self._learn_scene_trigger)
+        v.addWidget(next_btn)
+        return panel
+
+    def _save_scene(self) -> None:
+        name = self.scene_combo.currentText().strip()
+        if not name:
+            self.statusBar().showMessage("type a scene name first")
+            return
+        self.arp.save_scene(name)
+        self._refresh_scenes()
+        self.statusBar().showMessage(f"scene '{name}' saved")
+
+    def _recall_scene(self) -> None:
+        name = self.scene_combo.currentText().strip()
+        if self.arp.recall_scene(name):
+            self._sync_widgets()
+            self.statusBar().showMessage(f"scene '{name}' recalled")
+        else:
+            self.statusBar().showMessage(f"no scene named '{name}'")
+
+    def _delete_scene(self) -> None:
+        name = self.scene_combo.currentText().strip()
+        if self.arp.delete_scene(name):
+            self._refresh_scenes()
+            self.statusBar().showMessage(f"scene '{name}' deleted")
+        else:
+            self.statusBar().showMessage(f"no scene named '{name}'")
+
+    def _refresh_scenes(self) -> None:
+        cur = self.scene_combo.currentText()
+        self.scene_combo.blockSignals(True)
+        self.scene_combo.clear()
+        self.scene_combo.addItems(self.arp.list_scenes())
+        self.scene_combo.setCurrentText(cur)
+        self.scene_combo.blockSignals(False)
+
+    def _apply_default_mapping(self) -> None:
+        self.arp.apply_default_mappings()
+        self.statusBar().showMessage("default MPK261 mapping applied")
+
+    def _learn_scene_trigger(self) -> None:
+        self.arp.learn_scene_trigger()
+        self.statusBar().showMessage("move a knob/pedal to bind 'next scene'")
 
     # --- param widget helpers --------------------------------------------
     def _slider_row(self, form, label, lo, hi, param, scale, fmt):
