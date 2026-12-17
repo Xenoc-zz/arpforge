@@ -16,6 +16,7 @@ from ..live import LiveArp
 from ..progression import PRESETS, get
 from ..theory import note_name
 from ..treatments import RHYTHM_PRESETS
+from ..ccnames import cc_name
 from .controller import ControllerPanel
 from .widgets import NoteGrid, Piano
 
@@ -78,6 +79,7 @@ class MainWindow(QMainWindow):
         self._last_shown_step = -1
         self._last_shown_held = None
         self._last_cc = None
+        self._last_cc_pair = (None, None)
         self._sliders: dict = {}
         self._combos: dict = {}
         self._spins: dict = {}
@@ -90,6 +92,9 @@ class MainWindow(QMainWindow):
         self._build_controller()
         self._build_central()
         self.statusBar().addWidget(self.held_label)
+        self.cc_label = QLabel("CC: —")
+        self.cc_label.setStyleSheet("color: #ffd166; font-weight: bold; padding: 0 10px;")
+        self.statusBar().addWidget(self.cc_label)
 
         self.midi_status = QLabel("🎹 MIDI: —")
         self.audio_status = QLabel("🔊 Audio: —")
@@ -801,6 +806,16 @@ class MainWindow(QMainWindow):
         except OSError:
             pass
 
+    def _update_cc_label(self) -> None:
+        """Show the last touched control in the status bar, skipping the
+        jittering mod wheel (CC 1) so a parked wheel can't flap the readout."""
+        cc = self.arp.last_cc
+        if cc is None or cc == 1:
+            return
+        name = cc_name(cc)
+        val = self.arp.last_cc_value
+        self.cc_label.setText(f"{name} · CC {cc} · {val if val is not None else '—'}")
+
     def _on_tick(self) -> None:
         if self._playing:
             self.arp.tick()
@@ -810,6 +825,10 @@ class MainWindow(QMainWindow):
         if cc is not None and cc != self._last_cc:
             self._last_cc = cc
             self.controller.on_cc(cc)
+        ccv = self.arp.last_cc_value
+        if (cc, ccv) != self._last_cc_pair:
+            self._last_cc_pair = (cc, ccv)
+            self._update_cc_label()
         # Minimal GUI updates: only touch a widget when its value actually
         # changed, so the 60 Hz timer doesn't hammer Qt with no-op repaints.
         note = self.arp.last_note

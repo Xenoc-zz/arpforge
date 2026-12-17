@@ -122,6 +122,7 @@ class LiveArp:
         self._step_index = 0
         self.last_note: int | None = None
         self.last_cc: int | None = None
+        self.last_cc_value: int | None = None
         self._sounding: dict[int, list[int]] = {}  # note -> note-off ticks (one per note-on)
         self._pending_onsets: list[tuple] = []     # (on_tick, note, vel, dur)
         self._learn_targets: list[str] = []
@@ -224,6 +225,13 @@ class LiveArp:
 
     def on_cc(self, cc: int, value: int) -> None:
         self.last_cc = cc
+        self.last_cc_value = value
+        # The MPK261's mod wheel (CC 1) jitters when parked; never let it steal
+        # an armed learn (it's already pre-mapped to "pump").
+        learn_armed = (self._learn_scene_trigger or self._learn_macro is not None
+                       or bool(self._learn_targets) or self._learn_progression)
+        if cc == 1 and learn_armed:
+            return
         if self._learn_scene_trigger:
             self.scene_trigger_cc = cc
             self._learn_scene_trigger = False
