@@ -157,6 +157,7 @@ class MainWindow(QMainWindow):
         self.manual_btn = QPushButton("✏️ Manual")
         self.manual_btn.setCheckable(True)
         self.manual_btn.toggled.connect(self._toggle_manual)
+        self.manual_btn.setChecked(self.arp.manual)
         h.addWidget(self.manual_btn)
         save_btn = QPushButton("💾 Save")
         save_btn.clicked.connect(self._save)
@@ -770,6 +771,9 @@ class MainWindow(QMainWindow):
         self.bars_spin.blockSignals(True)
         self.bars_spin.setValue(self.arp.bars_per_chord)
         self.bars_spin.blockSignals(False)
+        self.manual_btn.blockSignals(True)
+        self.manual_btn.setChecked(self.arp.manual)
+        self.manual_btn.blockSignals(False)
 
     def _prog_index_for(self) -> int:
         """Index of the progression preset matching arp.progression, else 0."""
