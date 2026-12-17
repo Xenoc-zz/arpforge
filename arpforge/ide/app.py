@@ -246,6 +246,14 @@ class MainWindow(QMainWindow):
             "color: #00d1b2; font-weight: bold; font-size: 13px; padding: 2px;")
         outer.addWidget(title)
 
+        # two columns of group boxes (compress the long single-column stack)
+        cols = QHBoxLayout()
+        cols.setSpacing(6)
+        col1 = QVBoxLayout()
+        col2 = QVBoxLayout()
+        cols.addLayout(col1, 1)
+        cols.addLayout(col2, 1)
+
         anchor = QGroupBox("Anchor")
         af = QFormLayout(anchor)
         self.anchor_on = QCheckBox("enabled")
@@ -256,7 +264,7 @@ class MainWindow(QMainWindow):
         self._slider_row(af, "Pattern", 0, 63, "anchor_pattern", 1, "{:.0f}")
         self.anchor_notes = self._combo([1, 2, 3], "anchor_notes")
         af.addRow("Notes", self.anchor_notes)
-        outer.addWidget(anchor)
+        col1.addWidget(anchor)
 
         mov = QGroupBox("Movement")
         mf = QFormLayout(mov)
@@ -266,7 +274,7 @@ class MainWindow(QMainWindow):
         self._slider_row(mf, "Density", 0, 100, "density", 0.01, "{:.2f}")
         self.oct_combo = self._combo([1, 2, 3, 4], "octaves")
         mf.addRow("Octaves", self.oct_combo)
-        outer.addWidget(mov)
+        col1.addWidget(mov)
 
         glob = QGroupBox("Global")
         gf = QFormLayout(glob)
@@ -286,7 +294,7 @@ class MainWindow(QMainWindow):
         self.hold_combo = self._combo(
             ["none", "hold_all", "latch", "chord", "toggle"], "hold_mode")
         gf.addRow("Hold mode", self.hold_combo)
-        outer.addWidget(glob)
+        col1.addWidget(glob)
 
         prog = QGroupBox("Progression")
         pf = QFormLayout(prog)
@@ -307,7 +315,7 @@ class MainWindow(QMainWindow):
         self.bars_spin.valueChanged.connect(
             lambda v: setattr(self.arp, "bars_per_chord", v))
         pf.addRow("Bars/chord", self.bars_spin)
-        outer.addWidget(prog)
+        col2.addWidget(prog)
 
         mod = QGroupBox("Modifiers")
         mf = QFormLayout(mod)
@@ -347,7 +355,7 @@ class MainWindow(QMainWindow):
         seed_btn = QPushButton("New Seed")
         seed_btn.clicked.connect(self._new_mod_seed)
         mf.addRow(seed_btn)
-        outer.addWidget(mod)
+        col2.addWidget(mod)
 
         gate = QGroupBox("Trance gate")
         ggf = QFormLayout(gate)
@@ -357,8 +365,9 @@ class MainWindow(QMainWindow):
         ggf.addRow("Pattern", self.tgate_combo)
         self._slider_row(ggf, "Length", 5, 100, "trance_gate_len", 0.01, "{:.2f}")
         self._slider_row(ggf, "Pump", 0, 100, "trance_pump", 0.01, "{:.2f}")
-        outer.addWidget(gate)
+        col2.addWidget(gate)
 
+        outer.addLayout(cols)
         outer.addStretch(1)
         self.params_panel = panel
 
