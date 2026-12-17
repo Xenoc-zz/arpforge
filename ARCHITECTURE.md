@@ -104,5 +104,8 @@ The engine emits abstract `Event` objects. `Sink`s adapt them:
   avoid a PySide6 6.12 native-Wayland "none_dealloc" refcount crash under
   sustained repaints; override with `QT_QPA_PLATFORM=wayland` if desired.
 - [ ] **ArPlayer (full)** — footswitch/CC remote control.
+- [ ] **Velocity/gate LFO** — a slow LFO on the arp's own velocity/gate, so the
+  sound "breathes" from sparse to full automatically (the dynamic counterpart
+  to the static trance gate).
 - [ ] **Model training** — the deterministic engine doubles as a data generator
   (`pattern -> events -> audio`), enabling a model that suggests patterns.
