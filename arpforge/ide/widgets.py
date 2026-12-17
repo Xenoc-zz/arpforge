@@ -169,6 +169,18 @@ class NoteGrid(QWidget):
         idx = self._active % n
         self._playhead.setGeometry(idx * cw, 0, cw, self.height())
 
+    @staticmethod
+    def _velocity_color(base_hex: str, velocity: float) -> str:
+        """Dim a base color toward dark by velocity (0 = dim, 1 = full bright)."""
+        v = max(0.0, min(1.0, velocity))
+        base = base_hex.lstrip("#")
+        r, g, b = int(base[0:2], 16), int(base[2:4], 16), int(base[4:6], 16)
+        dr, dg, db = 18, 22, 28  # dark floor (keeps a hint of colour)
+        r = int(dr + (r - dr) * v)
+        g = int(dg + (g - dg) * v)
+        b = int(db + (b - db) * v)
+        return f"#{r:02x}{g:02x}{b:02x}"
+
     def _layout_bars(self) -> None:
         n = len(self._steps)
         if n == 0:
@@ -189,7 +201,8 @@ class NoteGrid(QWidget):
                 frac = 0.25 + 0.75 * ((s.pitch - lo) / span)
                 bar_h = max(1, int(frac * (h - 16)))
                 y = h - bar_h - pad
-                color = _COLOR_ANCHOR if s.role == "anchor" else _COLOR_MOVEMENT
+                base = _COLOR_ANCHOR if s.role == "anchor" else _COLOR_MOVEMENT
+                color = self._velocity_color(base, s.velocity)
                 lbl.setGeometry(x, y, w, bar_h)
                 lbl.setStyleSheet(f"background-color: {color}; border-radius: 2px;")
 
