@@ -46,31 +46,10 @@ class ControllerPanel(QWidget):
         v.addLayout(self._choice_row("hold_mode",
                                      ["none", "hold_all", "latch", "chord", "toggle"]))
 
-        v.addWidget(self._section("PATTERN"))
-        v.addLayout(self._choice_row("shape", ["up", "down", "up-down",
-                                               "down-up", "random"]))
-        v.addLayout(self._range_row("anchor_pattern", 0, 63, is_macro=False,
-                                    value=arp.params.get("anchor_pattern"),
-                                    fmt="{:.0f}"))
-        v.addLayout(self._choice_row("anchor_notes", [1, 2, 3]))
-        v.addLayout(self._choice_row("octaves", [1, 2, 3, 4]))
-
-        v.addWidget(self._section("PARAMETERS"))
-        for name, lo, hi in (
-            ("swing", 0.0, 1.0), ("humanize", 0.0, 1.0),
-            ("gate", 0.05, 1.0), ("velocity", 0.0, 1.0),
-            ("density", 0.0, 1.0), ("octave_amount", 0.0, 1.0),
-            ("rhythm_amount", 0.0, 1.0), ("mutation", 0.0, 1.0),
-        ):
-            v.addLayout(self._range_row(name, lo, hi, is_macro=False,
-                                        value=arp.params.get(name), fmt="{:.2f}"))
-
         v.addWidget(self._section("PROGRESSION"))
         v.addLayout(self._toggle_row("progression_on", learnable=False))
         v.addLayout(self._preset_row())
 
-        v.addWidget(self._section("TOGGLES"))
-        v.addLayout(self._toggle_row("anchor_on", learnable=True))
         v.addStretch(1)
 
     # --- building ----------------------------------------------------------
