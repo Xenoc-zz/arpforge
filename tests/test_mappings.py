@@ -12,6 +12,14 @@ class TestMappings(unittest.TestCase):
         self.assertEqual(b.get("gate"), 12)
         self.assertEqual(b.get("shape"), 70)
 
+    def test_reset_to_defaults(self):
+        arp = LiveArp(root=57)
+        arp.set_param("velocity", 0.1)
+        arp.set_param("gate", 0.1)
+        arp.reset_to_defaults()
+        self.assertGreater(arp.params.get("velocity"), 0.9)
+        self.assertGreater(arp.params.get("gate"), 0.6)
+
     def test_default_map_keys_are_known_params(self):
         arp = LiveArp(root=57)
         for name in DEFAULT_CC_MAP:

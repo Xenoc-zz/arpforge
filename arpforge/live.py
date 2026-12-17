@@ -162,6 +162,14 @@ class LiveArp:
         if self.mappings_path:
             self.save_mappings(self.mappings_path)
 
+    def reset_to_defaults(self) -> None:
+        """Restore every parameter to its default value (one-click sanity)."""
+        for p in self.params.params.values():
+            p.value = p.default
+        if isinstance(self._clock, TempoClock):
+            self._clock.bpm = self.params.get("bpm")
+        self._refresh()
+
     def _recall_next_scene(self) -> None:
         """Recall the next saved scene (cycling)."""
         names = self.list_scenes()

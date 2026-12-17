@@ -210,6 +210,9 @@ class MainWindow(QMainWindow):
         map_btn.clicked.connect(self._apply_default_mapping)
         sl.addWidget(map_btn)
         sl.addWidget(QLabel("  (mod wheel→pump, faders→gate/density/velocity…, knobs→shape/trance gate)"))
+        reset_btn = QPushButton("↺ Reset parameters to defaults")
+        reset_btn.clicked.connect(self._reset_to_defaults)
+        sl.addWidget(reset_btn)
         sl.addStretch(1)
         self.tabs.addTab(setup, "🔧 Setup")
 
@@ -422,6 +425,11 @@ class MainWindow(QMainWindow):
     def _apply_default_mapping(self) -> None:
         self.arp.apply_default_mappings()
         self.statusBar().showMessage("default MPK261 mapping applied")
+
+    def _reset_to_defaults(self) -> None:
+        self.arp.reset_to_defaults()
+        self._sync_widgets()
+        self.statusBar().showMessage("parameters reset to defaults")
 
     def _learn_scene_trigger(self) -> None:
         self.arp.learn_scene_trigger()
