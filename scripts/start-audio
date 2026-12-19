@@ -300,7 +300,7 @@ profile_dexed() {
 profile_amsynth() {
     ensure_sink
     if ! have amsynth; then warn "amsynth not installed (sudo apt-get install amsynth)"; return 1; fi
-    launch amsynth amsynth -m alsa
+    launch amsynth amsynth -a alsa -m alsa
     wire_keyboard amsynth || true
 }
 
@@ -426,6 +426,8 @@ case "$profile" in
     surge)     profile_surge ;;
     yoshimi)   profile_yoshimi ;;
     synthv1)   profile_synthv1 ;;
+    dexed)     profile_dexed ;;
+    amsynth)   profile_amsynth ;;
     helm-arp)  profile_helm_arp ;;
     surge-arp) profile_surge_arp ;;
     arp)       profile_arp "${args[1]:-}" ;;
