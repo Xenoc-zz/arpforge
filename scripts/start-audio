@@ -12,9 +12,9 @@
 #   start-audio [profile] [--no-fluid]
 #   start-audio status
 #   start-audio stop
-#   start-audio route <fluid|helm|yoshimi|synthv1|lmms|ardour|carla|hydrogen|...>
+#   start-audio route <fluid|helm|yoshimi|synthv1|dexed|amsynth|lmms|ardour|carla|hydrogen|...>
 #
-# Profiles: jam ardour lmms carla helm surge yoshimi synthv1 helm-arp surge-arp arp
+# Profiles: jam ardour lmms carla helm surge yoshimi synthv1 dexed amsynth helm-arp surge-arp arp
 #   start-audio arp [yoshimi|synthv1]  # synth + keyboard→Arpinator→synth, no double notes
 #
 # Environment:
@@ -165,6 +165,8 @@ synth_substr() {
         ardour)           printf 'Ardour' ;;
         carla)            printf 'Carla' ;;
         hydrogen)         printf 'Hydrogen' ;;
+        dexed)            printf 'Dexed' ;;
+        amsynth)          printf 'amsynth' ;;
         *)                printf '%s' "$1" ;;
     esac
 }
@@ -287,6 +289,21 @@ profile_synthv1() {
     wire_keyboard synthv1 || true
 }
 
+profile_dexed() {
+    ensure_sink
+    local bin="${HOME}/apps/Dexed"
+    if [ ! -x "$bin" ]; then warn "Dexed not found ($bin)"; return 1; fi
+    launch Dexed "$bin"
+    wire_keyboard dexed || true
+}
+
+profile_amsynth() {
+    ensure_sink
+    if ! have amsynth; then warn "amsynth not installed (sudo apt-get install amsynth)"; return 1; fi
+    launch amsynth amsynth -m alsa
+    wire_keyboard amsynth || true
+}
+
 profile_surge() {
     ensure_sink
     local bin
@@ -341,7 +358,7 @@ cmd_status() {
     say
     say "── Processes ──"
     local p
-    for p in fluidsynth helm yoshimi synthv1 lmms ardour9 ardour8 ardour carla hydrogen; do
+    for p in fluidsynth helm yoshimi synthv1 lmms ardour9 ardour8 ardour carla hydrogen Dexed amsynth; do
         pgrep -x "$p" >/dev/null && say "  ● $p"
     done
     say
@@ -363,7 +380,7 @@ cmd_status() {
 
 cmd_stop() {
     local p stopped=0
-    for p in fluidsynth yoshimi synthv1 synthv1_jack helm SCH1T surge; do
+    for p in fluidsynth yoshimi synthv1 synthv1_jack helm SCH1T surge Dexed amsynth; do
         if pgrep -x "$p" >/dev/null 2>&1; then
             pkill -x "$p" && { say "  ✓ $p stopped"; stopped=1; }
         fi
@@ -394,7 +411,7 @@ if [ ${#args[@]} -gt 0 ]; then
             [ -n "${args[1]:-}" ] || { warn "route needs a target"; exit 1; }
             route_to "${args[1]}"; exit $?
             ;;
-        jam|ardour|lmms|carla|helm|surge|yoshimi|synthv1|helm-arp|surge-arp|arp) profile="${args[0]}" ;;
+        jam|ardour|lmms|carla|helm|surge|yoshimi|synthv1|dexed|amsynth|helm-arp|surge-arp|arp) profile="${args[0]}" ;;
         *) warn "unknown profile/command: ${args[0]}"; usage; exit 1 ;;
     esac
 fi
