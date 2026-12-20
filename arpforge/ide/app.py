@@ -223,7 +223,7 @@ class MainWindow(QMainWindow):
         map_btn.clicked.connect(self._apply_default_mapping)
         sl.addWidget(map_btn)
         sl.addWidget(QLabel("  (mod wheel→pump, faders→gate/density/velocity…, knobs→shape/trance gate)"))
-        sl.addWidget(QLabel("  (pedals: expression→Tension, sustain switch→next scene, portamento switch→prev scene)"))
+        sl.addWidget(QLabel("  (pedals: expression→Tension sweep, sustain switch→next scene, portamento switch→cycle which macro the expression controls)"))
         reset_btn = QPushButton("↺ Reset parameters to defaults")
         reset_btn.clicked.connect(self._reset_to_defaults)
         sl.addWidget(reset_btn)
