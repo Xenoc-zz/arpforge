@@ -129,7 +129,8 @@ class LiveArp:
         self._learn_macro: str | None = None
         self._learn_progression = False
         self.progression_cc: int | None = None
-        self.scene_trigger_cc: int | None = 64   # sustain pedal -> next scene
+        self.scene_trigger_cc: int | None = 64   # sustain switch -> next scene
+        self.scene_prev_cc: int | None = 65      # portamento switch -> prev scene
         self._learn_scene_trigger = False
         self.scene_index = -1
         self._last_tick = 0
@@ -138,6 +139,10 @@ class LiveArp:
 
         if self.mappings_path:
             self.load_mappings(self.mappings_path)
+        # Expression pedal (CC 11) -> Tension macro, unless already bound.
+        tension = self.macros.macros.get("Tension")
+        if tension is not None and tension.cc is None:
+            self.macros.learn("Tension", 11)
 
     # --- input handlers (called from the scheduler thread's poll) ---------
     def learn(self, param: str) -> None:
@@ -160,6 +165,10 @@ class LiveArp:
     def apply_default_mappings(self) -> None:
         """Bind a sensible default CC map for the MPK261."""
         self.params.set_bindings(dict(DEFAULT_CC_MAP))
+        # Pedals: expression -> Tension macro (sweep the build), switches -> scenes.
+        self.macros.learn("Tension", 11)   # CC 11 = expression pedal
+        self.scene_trigger_cc = 64          # CC 64 = sustain switch -> next scene
+        self.scene_prev_cc = 65             # CC 65 = portamento switch -> prev scene
         if self.mappings_path:
             self.save_mappings(self.mappings_path)
 
@@ -177,6 +186,14 @@ class LiveArp:
         if not names:
             return
         self.scene_index = (self.scene_index + 1) % len(names)
+        self.recall_scene(names[self.scene_index])
+
+    def _recall_prev_scene(self) -> None:
+        """Recall the previous saved scene (cycling)."""
+        names = self.list_scenes()
+        if not names:
+            return
+        self.scene_index = (self.scene_index - 1) % len(names)
         self.recall_scene(names[self.scene_index])
 
     def note_on(self, note: int) -> None:
@@ -239,6 +256,8 @@ class LiveArp:
                 self.save_mappings(self.mappings_path)
         if self.scene_trigger_cc is not None and cc == self.scene_trigger_cc and value >= 64:
             self._recall_next_scene()
+        if self.scene_prev_cc is not None and cc == self.scene_prev_cc and value >= 64:
+            self._recall_prev_scene()
         if self._learn_macro is not None:
             self.macros.learn(self._learn_macro, cc)
             self._learn_macro = None
@@ -632,6 +651,7 @@ class LiveArp:
             "progression_on": self.progression_on,
             "progression_cc": self.progression_cc,
             "scene_trigger_cc": self.scene_trigger_cc,
+            "scene_prev_cc": self.scene_prev_cc,
             "manual": self.manual,
             "manual_pattern": ([asdict(s) for s in self.pattern.steps]
                                if self.manual else None),
@@ -657,6 +677,7 @@ class LiveArp:
         self.progression_on = data.get("progression_on", False)
         self.progression_cc = data.get("progression_cc")
         self.scene_trigger_cc = data.get("scene_trigger_cc")
+        self.scene_prev_cc = data.get("scene_prev_cc")
         self.manual = bool(data.get("manual", False))
         mp = data.get("manual_pattern")
         self._prog_idx = -1
