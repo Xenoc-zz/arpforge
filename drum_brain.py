@@ -22,7 +22,8 @@ Usage
 -----
     python3 drum_brain.py styles
     python3 drum_brain.py generate --style trance --bars 4
-    python3 drum_brain.py generate --style hard --bars 8 --port D4WN --bpm 138 --loop
+    python3 drum_brain.py generate --style hard --bars 8 --port DrumBrain --bpm 138 --loop
+    aconnect 'DrumBrain' D4WN   # route the port to your drum voice
     python3 drum_brain.py predict --style trance --context K...S
     python3 drum_brain.py learn --file grooves.txt --out model.json
 """
@@ -328,7 +329,7 @@ def play_midi(steps: list[int], bpm: int, port: str, loop: bool) -> None:
         import mido
     except ImportError:
         raise SystemExit("mido not installed — pip install mido python-rtmidi")
-    out = mido.open_output(port)
+    out = mido.open_output(port, virtual=True)
     step_s = 60.0 / bpm / 4.0  # a 16th note, in seconds
     print(f"sending {len(steps) // 16} bar(s) @ {bpm} BPM to port '{port}' "
           f"(Ctrl-C to stop)")
@@ -367,7 +368,9 @@ def main(argv=None) -> int:
     gen.add_argument("--temp", type=float, default=1.0,
                      help="temperature: <1 tamer, >1 wilder")
     gen.add_argument("--seed", type=int, default=None)
-    gen.add_argument("--port", default=None, help="MIDI out port (needs mido)")
+    gen.add_argument("--port", default="DrumBrain",
+                     help="name of the MIDI port to open (needs mido); then "
+                          "aconnect it to your drum voice")
     gen.add_argument("--bpm", type=int, default=138)
     gen.add_argument("--loop", action="store_true")
 
