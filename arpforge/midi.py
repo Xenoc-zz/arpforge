@@ -24,10 +24,16 @@ class MidiOut:
     def send(self, event: Event) -> None:
         m = self._mido
         if isinstance(event, NoteOn):
-            self._port.send(m.Message("note_on", note=event.note,
-                                      velocity=event.velocity, channel=event.channel))
+            # Clamp defensively: the arp can push a pitch out of 0..127 when
+            # octaves + octave-shift stack on high held notes; mido raises
+            # ValueError otherwise, which killed the scheduler thread.
+            note = max(0, min(127, int(event.note)))
+            vel = max(0, min(127, int(event.velocity)))
+            self._port.send(m.Message("note_on", note=note,
+                                      velocity=vel, channel=event.channel))
         elif isinstance(event, NoteOff):
-            self._port.send(m.Message("note_off", note=event.note,
+            note = max(0, min(127, int(event.note)))
+            self._port.send(m.Message("note_off", note=note,
                                       velocity=0, channel=event.channel))
         elif isinstance(event, ControlChange):
             self._port.send(m.Message("control_change", control=event.control,
