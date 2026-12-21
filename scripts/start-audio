@@ -14,7 +14,7 @@
 #   start-audio stop
 #   start-audio route <fluid|helm|yoshimi|synthv1|dexed|amsynth|lmms|ardour|carla|hydrogen|...>
 #
-# Profiles: jam ardour lmms carla helm surge yoshimi synthv1 dexed amsynth helm-arp surge-arp arp
+# Profiles: jam ardour lmms carla helm surge yoshimi synthv1 dexed amsynth helm-arp surge-arp arp rig
 #   start-audio arp [yoshimi|synthv1]  # synth + keyboard→Arpinator→synth, no double notes
 #
 # Environment:
@@ -346,6 +346,48 @@ profile_arp() {
     route_to "$target" || true
 }
 
+profile_rig() {
+    ensure_sink
+    local APPDIR="$HOME/kcode/kkode/arpforge"
+    local PY="$APPDIR/.venv/bin/python"
+
+    # 1. Arpinator — the headless arpeggiator (MPK in -> arp out)
+    if ! pgrep -f "arpforge live" >/dev/null 2>&1; then
+        ( cd "$APPDIR" && nohup "$PY" -m arpforge live --root 57 --scale natural_minor --bpm 138 > /tmp/arp-live.log 2>&1 & )
+        sleep 1; say "  ✓ Arpinator (arpeggiator)"
+    else
+        say "Arpinator already running"
+    fi
+
+    # 2. Drum brain — looping trance groove
+    if ! pgrep -f "drum_brain.py" >/dev/null 2>&1; then
+        ( cd "$APPDIR" && nohup "$PY" drum_brain.py generate --style trance --bars 8 --port DrumBrain --bpm 138 --loop > /tmp/drum-brain.log 2>&1 & )
+        sleep 1; say "  ✓ Drum brain (trance groove)"
+    else
+        say "Drum brain already running"
+    fi
+
+    # 3. Yoshimi — the lead synth (ALSA, aconnect-able)
+    local bin
+    bin=$(find_bin yoshimi)
+    if [ -z "$bin" ]; then warn "Yoshimi not installed (sudo apt-get install yoshimi)"; return 1; fi
+    launch yoshimi "$bin" -a
+    sleep 2
+
+    # 4. Wire: drop Yoshimi's auto-links (no double notes), then connect.
+    drop_direct yoshimi || true
+    local kb arpin arpout drums yosh
+    kb=$(find_keyboard)
+    arpin=$(wait_port -i "Arpinator In" 8)
+    arpout=$(wait_port -o "Arpinator" 8)
+    drums=$(wait_port -o "DrumBrain" 8)
+    yosh=$(wait_port -i "yoshimi" 8)
+    connect_port "$kb" "$arpin" "MPK → Arpinator"
+    connect_port "$arpout" "$yosh" "Arpinator → Yoshimi"
+    connect_port "$drums" "$yosh" "DrumBrain → Yoshimi (drums as synth for now)"
+    say "✓ rig ready — hold a chord"
+}
+
 # ----------------------------------------------------------------- status
 cmd_status() {
     say "── PipeWire / PulseAudio ──"
@@ -411,7 +453,7 @@ if [ ${#args[@]} -gt 0 ]; then
             [ -n "${args[1]:-}" ] || { warn "route needs a target"; exit 1; }
             route_to "${args[1]}"; exit $?
             ;;
-        jam|ardour|lmms|carla|helm|surge|yoshimi|synthv1|dexed|amsynth|helm-arp|surge-arp|arp) profile="${args[0]}" ;;
+        jam|ardour|lmms|carla|helm|surge|yoshimi|synthv1|dexed|amsynth|helm-arp|surge-arp|arp|rig) profile="${args[0]}" ;;
         *) warn "unknown profile/command: ${args[0]}"; usage; exit 1 ;;
     esac
 fi
@@ -431,4 +473,5 @@ case "$profile" in
     helm-arp)  profile_helm_arp ;;
     surge-arp) profile_surge_arp ;;
     arp)       profile_arp "${args[1]:-}" ;;
+    rig)       profile_rig ;;
 esac
