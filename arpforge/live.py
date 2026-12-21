@@ -132,6 +132,7 @@ class LiveArp:
         self.scene_trigger_cc: int | None = 64   # sustain switch -> next scene
         self.expression_cc = 11                  # expression pedal -> macro sweep
         self.expression_cycle_cc = 65            # portamento switch -> next macro
+        self.save_scene_cc: int | None = 66      # spare CC: save state as a scene
         self._learn_scene_trigger = False
         self.scene_index = -1
         self.scene_timeline: list[tuple[int, str]] = []   # (bar, scene_name)
@@ -225,6 +226,19 @@ class LiveArp:
         self._timeline_start_tick = self._clock.ticks()
         self._timeline_fired = set()
 
+    def _save_next_scene(self) -> str:
+        """Snapshot the current state as 'scene-N' (auto-numbered)."""
+        n = 0
+        for name in self.list_scenes():
+            if name.startswith("scene-"):
+                try:
+                    n = max(n, int(name.split("-", 1)[1]))
+                except ValueError:
+                    pass
+        name = f"scene-{n + 1}"
+        self.save_scene(name)
+        return name
+
     def current_expression_target(self) -> str | None:
         """Which macro the expression pedal (CC 11) currently drives."""
         for name, m in self.macros.macros.items():
@@ -309,6 +323,8 @@ class LiveArp:
             self._recall_next_scene()
         if cc == self.expression_cycle_cc and value >= 64:
             self.cycle_expression_target()
+        if self.save_scene_cc is not None and cc == self.save_scene_cc and value >= 64:
+            self._save_next_scene()
         if self._learn_macro is not None:
             self.macros.learn(self._learn_macro, cc)
             self._learn_macro = None
