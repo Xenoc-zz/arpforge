@@ -181,13 +181,28 @@ class LiveArp:
             self._clock.bpm = self.params.get("bpm")
         self._refresh()
 
-    def _recall_next_scene(self) -> None:
-        """Recall the next saved scene (cycling)."""
+    def _scene_names(self) -> list[str]:
+        """Scenes in playback order (explicit _order, else alphabetical)."""
         names = self.list_scenes()
+        order = self.load_scenes().get("_order", [])
+        if order:
+            ordered = [n for n in order if n in names]
+            ordered += [n for n in names if n not in ordered]
+            return ordered
+        return names
+
+    def _recall_next_scene(self) -> None:
+        """Step to the next scene in order; stop at the end unless looping."""
+        names = self._scene_names()
         if not names:
             return
-        self.scene_index = (self.scene_index + 1) % len(names)
-        self.recall_scene(names[self.scene_index])
+        nxt = self.scene_index + 1
+        if nxt >= len(names):
+            if not self.load_scenes().get("_loop", False):
+                return  # end of scenes: stop
+            nxt = 0
+        self.scene_index = nxt
+        self.recall_scene(names[nxt])
 
     def current_expression_target(self) -> str | None:
         """Which macro the expression pedal (CC 11) currently drives."""
@@ -619,7 +634,8 @@ class LiveArp:
             return {}
 
     def list_scenes(self, path: str | None = None) -> list[str]:
-        return sorted(self.load_scenes(path).keys())
+        return sorted(n for n in self.load_scenes(path).keys()
+                      if n not in ("_order", "_loop"))
 
     def save_scene(self, name: str, path: str | None = None) -> None:
         name = (name or "").strip()

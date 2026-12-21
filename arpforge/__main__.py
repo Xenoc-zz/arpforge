@@ -46,6 +46,12 @@ def main(argv=None) -> int:
     live.add_argument("--seconds", type=float, default=None,
                       help="auto-stop after N seconds")
 
+    scene = sub.add_parser("scene", help="manage scenes (list, order, loop)")
+    scene.add_argument("action", choices=["list", "order", "loop"],
+                       help="what to do")
+    scene.add_argument("names", nargs="*",
+                       help="scene names (for 'order'), or on/off (for 'loop')")
+
     args = parser.parse_args(argv)
     if args.cmd is None:
         parser.print_help()
@@ -60,6 +66,9 @@ def main(argv=None) -> int:
 
     if args.cmd == "play":
         return _run_play(args)
+
+    if args.cmd == "scene":
+        return _run_scene(args)
 
     return _run_live(args)
 
@@ -140,6 +149,35 @@ def _run_live(args) -> int:
             clock.close()
         if osc_out is not None:
             osc_out.close()
+    return 0
+
+
+def _run_scene(args) -> int:
+    import json, os
+    from .live import DEFAULT_SCENES
+    path = os.path.expanduser(DEFAULT_SCENES)
+    scenes = {}
+    if os.path.exists(path):
+        scenes = json.load(open(path))
+    if args.action == "list":
+        names = [n for n in sorted(scenes) if n not in ("_order", "_loop")]
+        order = scenes.get("_order", [])
+        loop = scenes.get("_loop", False)
+        print("scenes:", ", ".join(names) if names else "(none)")
+        print("order: ", " -> ".join(order) if order else "(alphabetical)")
+        print("loop:  ", "on" if loop else "off (stop at end)")
+        return 0
+    if args.action == "order":
+        scenes["_order"] = args.names
+        json.dump(scenes, open(path, "w"), indent=2)
+        print("order set:", " -> ".join(args.names))
+        return 0
+    if args.action == "loop":
+        on = args.names[0].lower() in ("on", "true", "1", "yes") if args.names else True
+        scenes["_loop"] = on
+        json.dump(scenes, open(path, "w"), indent=2)
+        print("loop:", "on" if on else "off")
+        return 0
     return 0
 
 
