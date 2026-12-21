@@ -47,7 +47,7 @@ def main(argv=None) -> int:
                       help="auto-stop after N seconds")
 
     scene = sub.add_parser("scene", help="manage scenes (list, order, loop)")
-    scene.add_argument("action", choices=["list", "order", "loop"],
+    scene.add_argument("action", choices=["list", "order", "loop", "timeline"],
                        help="what to do")
     scene.add_argument("names", nargs="*",
                        help="scene names (for 'order'), or on/off (for 'loop')")
@@ -160,12 +160,15 @@ def _run_scene(args) -> int:
     if os.path.exists(path):
         scenes = json.load(open(path))
     if args.action == "list":
-        names = [n for n in sorted(scenes) if n not in ("_order", "_loop")]
+        names = [n for n in sorted(scenes) if n not in ("_order", "_loop", "_timeline")]
         order = scenes.get("_order", [])
         loop = scenes.get("_loop", False)
+        tl = scenes.get("_timeline", [])
         print("scenes:", ", ".join(names) if names else "(none)")
         print("order: ", " -> ".join(order) if order else "(alphabetical)")
         print("loop:  ", "on" if loop else "off (stop at end)")
+        if tl:
+            print("timeline:", " -> ".join(f"{b}:{n}" for b, n in tl))
         return 0
     if args.action == "order":
         scenes["_order"] = args.names
@@ -177,6 +180,15 @@ def _run_scene(args) -> int:
         scenes["_loop"] = on
         json.dump(scenes, open(path, "w"), indent=2)
         print("loop:", "on" if on else "off")
+        return 0
+    if args.action == "timeline":
+        tl = []
+        for item in args.names:
+            bar, _, name = item.partition(":")
+            tl.append([int(bar), name])
+        scenes["_timeline"] = tl
+        json.dump(scenes, open(path, "w"), indent=2)
+        print("timeline:", " -> ".join(f"{b}:{n}" for b, n in tl))
         return 0
     return 0
 

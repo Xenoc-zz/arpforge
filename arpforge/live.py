@@ -134,6 +134,9 @@ class LiveArp:
         self.expression_cycle_cc = 65            # portamento switch -> next macro
         self._learn_scene_trigger = False
         self.scene_index = -1
+        self.scene_timeline: list[tuple[int, str]] = []   # (bar, scene_name)
+        self._timeline_start_tick = 0
+        self._timeline_fired: set = set()
         self._last_tick = 0
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -144,6 +147,9 @@ class LiveArp:
         # already bound the expression pedal to a macro.
         if self.current_expression_target() is None:
             self.macros.learn("Tension", 11)
+        # scene timeline ("_timeline": [[bar, name], ...]) from scenes.json
+        self.scene_timeline = [tuple(item) for item in
+                               self.load_scenes().get("_timeline", [])]
 
     # --- input handlers (called from the scheduler thread's poll) ---------
     def learn(self, param: str) -> None:
@@ -203,6 +209,21 @@ class LiveArp:
             nxt = 0
         self.scene_index = nxt
         self.recall_scene(names[nxt])
+
+    def set_scene_timeline(self, items) -> None:
+        """Set the scene timeline: a list of (bar, scene_name) pairs."""
+        self.scene_timeline = sorted(tuple(i) for i in items)
+        self._timeline_fired = set()
+        scenes = self.load_scenes()
+        scenes["_timeline"] = [[b, n] for b, n in self.scene_timeline]
+        p = self._scenes_path()
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        json.dump(scenes, open(p, "w"), indent=2)
+
+    def reset_scene_timeline(self) -> None:
+        """Restart the tape from the current clock position."""
+        self._timeline_start_tick = self._clock.ticks()
+        self._timeline_fired = set()
 
     def current_expression_target(self) -> str | None:
         """Which macro the expression pedal (CC 11) currently drives."""
@@ -453,6 +474,14 @@ class LiveArp:
         now_tick = self._clock.ticks()
         step_ticks = self._step_ticks()
 
+        # scene timeline: fire scenes at their bar positions (the tape)
+        if self.scene_timeline:
+            bar = (now_tick - self._timeline_start_tick) // (4 * PPQN)
+            for b, name in self.scene_timeline:
+                if b <= bar and name not in self._timeline_fired:
+                    self._timeline_fired.add(name)
+                    self.recall_scene(name)
+
         # advance the chord progression (4/4 bars; see _active_chord)
         if self.progression_on and self.progression:
             chord_ticks = 4 * PPQN * self.bars_per_chord
@@ -635,7 +664,7 @@ class LiveArp:
 
     def list_scenes(self, path: str | None = None) -> list[str]:
         return sorted(n for n in self.load_scenes(path).keys()
-                      if n not in ("_order", "_loop"))
+                      if n not in ("_order", "_loop", "_timeline"))
 
     def save_scene(self, name: str, path: str | None = None) -> None:
         name = (name or "").strip()
