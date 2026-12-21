@@ -355,6 +355,35 @@ def play_midi(steps: list[int], bpm: int, port: str, loop: bool) -> None:
         out.close()
 
 
+def export_midi(steps: list[int], bpm: int, path: str) -> None:
+    """Write the generated groove to a standard MIDI file (.mid).
+
+    The result is a self-contained drum track (GM notes on channel 10) that any
+    DAW or drum instrument can load and re-voice — a reusable rhythm skeleton.
+    """
+    import mido
+    mid = mido.MidiFile(ticks_per_beat=480)
+    track = mido.MidiTrack()
+    mid.tracks.append(track)
+    track.append(mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(bpm)))
+    track.append(mido.MetaMessage("time_signature", numerator=4, denominator=4))
+    step_ticks = mid.ticks_per_beat // 4  # a 16th note
+    events = []
+    for i, m in enumerate(steps):
+        for name in mask_names(m):
+            events.append((i * step_ticks, "on", DRUMS[name], _ACCENT[name]))
+            events.append(((i + 1) * step_ticks, "off", DRUMS[name], 0))
+    events.sort(key=lambda e: e[0])
+    last = 0
+    for t, kind, note, vel in events:
+        msg_type = "note_on" if kind == "on" else "note_off"
+        track.append(mido.Message(msg_type, note=note, velocity=vel,
+                                  channel=9, time=t - last))
+        last = t
+    mid.save(path)
+    print(f"exported {len(events) // 2} hits -> {path}")
+
+
 # ------------------------------------------------------------------ main
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="drum_brain", description="Markov drum brain")
@@ -373,6 +402,7 @@ def main(argv=None) -> int:
                           "aconnect it to your drum voice")
     gen.add_argument("--bpm", type=int, default=138)
     gen.add_argument("--loop", action="store_true")
+    gen.add_argument("--export", default=None, help="also export to a .mid file")
 
     prd = sub.add_parser("predict", help="predict the next drum hit")
     prd.add_argument("--style", default="trance")
@@ -423,6 +453,8 @@ def main(argv=None) -> int:
     print(render(steps, bars=args.bars))
     if args.port:
         play_midi(steps, args.bpm, args.port, args.loop)
+    if args.export:
+        export_midi(steps, args.bpm, args.export)
     return 0
 
 
