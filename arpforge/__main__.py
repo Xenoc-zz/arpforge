@@ -18,6 +18,8 @@ def main(argv=None) -> int:
 
     sub.add_parser("list", help="list available presets")
 
+    sub.add_parser("status", help="show the running arp's current state")
+
     play = sub.add_parser("play", help="play a preset loop live")
     play.add_argument("preset", help="preset name")
     play.add_argument("--bpm", type=float, default=None, help="override tempo")
@@ -63,6 +65,9 @@ def main(argv=None) -> int:
         for name in list_presets():
             print(name)
         return 0
+
+    if args.cmd == "status":
+        return _run_status()
 
     if args.cmd == "play":
         return _run_play(args)
@@ -190,6 +195,17 @@ def _run_scene(args) -> int:
         json.dump(scenes, open(path, "w"), indent=2)
         print("timeline:", " -> ".join(f"{b}:{n}" for b, n in tl))
         return 0
+    return 0
+
+
+def _run_status() -> int:
+    import os
+    from .live import STATUS_PATH
+    path = os.path.expanduser(STATUS_PATH)
+    if os.path.exists(path):
+        print(open(path).read())
+    else:
+        print("no status yet (is the arp running?)")
     return 0
 
 

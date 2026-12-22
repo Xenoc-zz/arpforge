@@ -28,6 +28,7 @@ from .pattern import Pattern
 DEFAULT_MAPPINGS = "~/.config/arpforge/mappings.json"
 DEFAULT_STATE = "~/.config/arpforge/state.json"
 DEFAULT_SCENES = "~/.config/arpforge/scenes.json"
+STATUS_PATH = "~/.config/arpforge/status.txt"
 
 # Sensible default CC -> parameter map for the MPK261 (mod wheel + faders + knobs).
 # CC numbers are MPK261-configurable; tweakable via the 🔗 MIDI-learn buttons.
@@ -210,6 +211,7 @@ class LiveArp:
             nxt = 0
         self.scene_index = nxt
         self.recall_scene(names[nxt])
+        self._write_status()
 
     def set_scene_timeline(self, items) -> None:
         """Set the scene timeline: a list of (bar, scene_name) pairs."""
@@ -239,6 +241,22 @@ class LiveArp:
         self.save_scene(name)
         return name
 
+    def _write_status(self) -> None:
+        """Write a human-readable status snapshot for arpforge status."""
+        path = os.path.expanduser(STATUS_PATH)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        expr = self.current_expression_target() or "-"
+        lines = [
+            "expression -> " + expr,
+            "velocity   " + f"{self.params.get('velocity'):.2f}",
+            "bpm        " + f"{self.params.get('bpm'):.0f}",
+            "octaves    " + f"{self.params.get('octaves')}",
+            "density    " + f"{self.params.get('density'):.2f}",
+            "gate       " + f"{self.params.get('gate'):.2f}",
+        ]
+        with open(path, "w") as f:
+            f.write(chr(10).join(lines))
+
     def current_expression_target(self) -> str | None:
         """Which macro the expression pedal (CC 11) currently drives."""
         for name, m in self.macros.macros.items():
@@ -259,6 +277,7 @@ class LiveArp:
         self.macros.learn(nxt, self.expression_cc)
         if self.mappings_path:
             self.save_mappings(self.mappings_path)
+        self._write_status()
         return nxt
 
     def note_on(self, note: int) -> None:
@@ -354,6 +373,8 @@ class LiveArp:
         if self.osc_out is not None:
             for name in changed:
                 self._send_osc(f"/arp/param/{name}", self.params.get(name))
+        if changed:
+            self._write_status()
 
     def set_param(self, name: str, value) -> None:
         """Set a parameter programmatically (GUI), mirroring CC behaviour."""
