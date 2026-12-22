@@ -152,6 +152,7 @@ class LiveArp:
         # scene timeline ("_timeline": [[bar, name], ...]) from scenes.json
         self.scene_timeline = [tuple(item) for item in
                                self.load_scenes().get("_timeline", [])]
+        self._write_status()
 
     # --- input handlers (called from the scheduler thread's poll) ---------
     def learn(self, param: str) -> None:
