@@ -79,7 +79,7 @@ class LiveArp:
         p(Parameter("density", 0.6, 0.0, 1.0))
         p(Parameter("octaves", 2, choices=[1, 2, 3, 4]))
         p(Parameter("gate", 0.7, 0.05, 1.0))
-        p(Parameter("velocity", 1.0, 0.0, 1.0))
+        p(Parameter("velocity", 0.8, 0.0, 1.0))
         p(Parameter("rate", 16, choices=[4, 8, 16, 32]))
         p(Parameter("swing", 0.0, 0.0, 1.0))
         p(Parameter("humanize", 0.0, 0.0, 1.0))
