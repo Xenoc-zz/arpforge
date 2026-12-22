@@ -266,7 +266,11 @@ class LiveArp:
         return None
 
     def cycle_expression_target(self) -> str | None:
-        """Move the expression pedal to the next macro; returns its name."""
+        """Move the expression pedal to the next macro; returns its name.
+
+        Resets params to defaults first so each macro starts from a clean slate
+        instead of inheriting the previous macro's leftover values."""
+        self.reset_to_defaults()
         names = list(self.macros.macros.keys())
         if not names:
             return None
