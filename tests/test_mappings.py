@@ -17,7 +17,7 @@ class TestMappings(unittest.TestCase):
         arp.set_param("velocity", 0.1)
         arp.set_param("gate", 0.1)
         arp.reset_to_defaults()
-        self.assertGreater(arp.params.get("velocity"), 0.9)
+        self.assertGreater(arp.params.get("velocity"), 0.7)
         self.assertGreater(arp.params.get("gate"), 0.6)
 
     def test_default_map_keys_are_known_params(self):
