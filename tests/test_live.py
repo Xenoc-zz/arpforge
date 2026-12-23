@@ -186,7 +186,7 @@ class TestBuildDropPedal(unittest.TestCase):
 
     def test_cycle(self):
         arp = LiveArp(root=57, scale="natural_minor", bpm=123)
-        arp.build_target_bpm = 150.0
+        arp.params.set("build_target", 150.0)
         # press 1 -> build (roll + ramp)
         arp.on_cc(64, 127)
         self.assertEqual(arp._drop_state, 1)
@@ -205,3 +205,11 @@ class TestBuildDropPedal(unittest.TestCase):
         self.assertEqual(arp._drum_mode, 0)
         self.assertEqual(arp._bass_mode, 0)
         self.assertAlmostEqual(arp._clock.bpm, 123.0, places=3)
+
+    def test_knob_sets_build_target(self):
+        arp = LiveArp(root=57, scale="natural_minor", bpm=123)
+        self.assertEqual(arp.params.get("build_target"), 150.0)
+        arp.on_cc(17, 127)  # K6 max
+        self.assertEqual(arp.params.get("build_target"), 240.0)
+        arp.on_cc(17, 0)    # K6 min
+        self.assertEqual(arp.params.get("build_target"), 60.0)

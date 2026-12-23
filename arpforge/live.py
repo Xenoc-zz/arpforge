@@ -47,6 +47,7 @@ DEFAULT_CC_MAP = {
     "trance_gate": 14,     # K3
     "trance_gate_len": 15, # K4
     "anchor_pattern": 16,  # K5
+    "build_target": 17,    # K6 — where the build pedal peaks (BPM)
 }
 
 # params whose change requires regenerating the pattern (vs. applied live)
@@ -102,6 +103,7 @@ class LiveArp:
         p(Parameter("trance_gate_len", 0.5, 0.05, 1.0))
         p(Parameter("trance_pump", 0.0, 0.0, 1.0))
         p(Parameter("bpm", bpm, 40.0, 240.0))
+        p(Parameter("build_target", 150.0, 60.0, 240.0))  # build pedal peaks here
         p(Parameter("hold_mode", "none",
                     choices=["none", "hold_all", "latch", "chord", "toggle"]))
 
@@ -139,7 +141,6 @@ class LiveArp:
         self.build_drop_cc: int | None = 64      # sustain pedal -> build/drop toggle
         self._drop_state = 0                     # 0=normal 1=build 2=drop
         self._build_start_bpm = 120.0
-        self.build_target_bpm = 150.0            # where the build ramps to
         self.build_bars = 4                      # bars over which the build ramps
         self._learn_scene_trigger = False
         self.scene_index = -1
@@ -285,14 +286,14 @@ class LiveArp:
         self._drop_state = 1
         self.set_drum_mode(2)   # roll
         self.set_bass_mode(1)   # roll
-        self.ramp_to(self.build_target_bpm, self.build_bars)
+        self.ramp_to(self.params.get("build_target"), self.build_bars)
 
     def trigger_drop(self) -> None:
         """Drop: stomper + pump bass land at the peak BPM."""
         self._drop_state = 2
         self._ramp_to = None
         if isinstance(self._clock, TempoClock):
-            self._clock.set_bpm(self.build_target_bpm)
+            self._clock.set_bpm(self.params.get("build_target"))
         self.set_drum_mode(1)   # stomper
         self.set_bass_mode(2)   # pump
 
@@ -943,7 +944,6 @@ class LiveArp:
             "progression_on": self.progression_on,
             "progression_cc": self.progression_cc,
             "scene_trigger_cc": self.scene_trigger_cc,
-            "build_target_bpm": self.build_target_bpm,
             "build_bars": self.build_bars,
             "manual": self.manual,
             "manual_pattern": ([asdict(s) for s in self.pattern.steps]
@@ -970,7 +970,6 @@ class LiveArp:
         self.progression_on = data.get("progression_on", False)
         self.progression_cc = data.get("progression_cc")
         self.scene_trigger_cc = data.get("scene_trigger_cc")
-        self.build_target_bpm = data.get("build_target_bpm", 150.0)
         self.build_bars = data.get("build_bars", 4)
         self.manual = bool(data.get("manual", False))
         mp = data.get("manual_pattern")

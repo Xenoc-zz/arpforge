@@ -138,7 +138,7 @@ def _run_live(args) -> int:
     arp = LiveArp(root=args.root, scale=args.scale, bpm=args.bpm,
                   midi_out=midi_out, midi_in=midi_in, osc_out=osc_out,
                   clock=clock, mappings_path=args.mappings)
-    arp.build_target_bpm = args.build_target
+    arp.params.set("build_target", args.build_target)
     arp.build_bars = args.build_bars
     for param in args.learn:
         arp.learn(param)
