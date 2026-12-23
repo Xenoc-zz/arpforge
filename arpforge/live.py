@@ -793,6 +793,8 @@ class LiveArp:
         bars = data.get("bpm_ramp_bars", 0)
         if target is not None and bars > 0:
             self.ramp_to(target, bars)
+        else:
+            self._ramp_to = None
         self._refresh()
 
     # --- scenes (named snapshots) -----------------------------------------
@@ -830,6 +832,8 @@ class LiveArp:
         bars = scene.get("bpm_ramp_bars", 0)
         if target is not None and bars > 0:
             self.ramp_to(target, bars)
+        else:
+            self._ramp_to = None
         self._refresh()
 
     def _scenes_path(self, path: str | None = None) -> str:
