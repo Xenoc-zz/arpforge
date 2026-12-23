@@ -114,9 +114,14 @@ class TestLiveScheduler(unittest.TestCase):
         arp.stop()
         ons = [e for e in sink.events if isinstance(e, NoteOn)]
         self.assertTrue(ons)
-        # all notes within the held chord across 2 octaves
+        # lead voice (channel 0) stays within the held chord across 2 octaves
         allowed = {57, 60, 64, 69, 72, 76}
-        self.assertTrue(all(e.note in allowed for e in ons))
+        lead = [e for e in ons if e.channel == 0]
+        self.assertTrue(all(e.note in allowed for e in lead))
+        # bass voice (channel 1) pulses the chord root an octave down
+        bass = [e for e in ons if e.channel == 1]
+        self.assertTrue(bass)
+        self.assertEqual({e.note for e in bass}, {57 - 12})
 
     def test_no_notes_when_nothing_held(self):
         sink = RecordingSink()

@@ -353,6 +353,7 @@ profile_rig() {
     local root="${RIG_ROOT:-57}" scale="${RIG_SCALE:-natural_minor}" bpm="${RIG_BPM:-123}"
     local kit="${RIG_KIT:-/usr/share/yoshimi/banks/Drums/0035-Rock Drums 1.xiz}"
     local synth="${RIG_SYNTH:-/usr/share/yoshimi/banks/Arpeggios/0003-Arpeggio3.xiz}"
+    local bass="${RIG_BASS:-/usr/share/yoshimi/banks/Bass/0006-Analogue Bass.xiz}"
     local kitpart="${RIG_KIT_PART:-10}" style="${RIG_STYLE:-trance}" bars="${RIG_BARS:-8}"
 
     # 1. Arpinator — the headless arpeggiator (MPK in -> arp out)
@@ -376,8 +377,8 @@ profile_rig() {
     bin=$(find_bin yoshimi)
     if [ -z "$bin" ]; then warn "Yoshimi not installed (sudo apt-get install yoshimi)"; return 1; fi
     if ! pgrep -x yoshimi >/dev/null 2>&1; then
-        nohup "$bin" -a -L "$synth@1" -L "$kit@$kitpart" > /tmp/yoshimi.log 2>&1 &
-        sleep 2; say "  ✓ Yoshimi (Arpeggio3 on part 1, kit on part $kitpart)"
+        nohup "$bin" -a -L "$synth@1" -L "$bass@2" -L "$kit@$kitpart" > /tmp/yoshimi.log 2>&1 &
+        sleep 2; say "  ✓ Yoshimi (lead p1, bass p2, kit p$kitpart)"
     else
         say "Yoshimi already running"
     fi
@@ -415,6 +416,7 @@ cmd_song() {
   "arp_bpm": ${RIG_BPM:-123},
   "drum_kit": "${RIG_KIT:-/usr/share/yoshimi/banks/Drums/0035-Rock Drums 1.xiz}",
   "drum_kit_part": ${RIG_KIT_PART:-10},
+  "bass_patch": "${RIG_BASS:-/usr/share/yoshimi/banks/Bass/0006-Analogue Bass.xiz}",
   "drum_style": "${RIG_STYLE:-trance}",
   "drum_bars": ${RIG_BARS:-8}
 }
@@ -429,6 +431,7 @@ EOF
             RIG_BPM=$(python3 -c "import json;print(json.load(open('$f')).get('arp_bpm',123))" 2>/dev/null)
             RIG_KIT=$(python3 -c "import json;print(json.load(open('$f')).get('drum_kit',''))" 2>/dev/null)
             RIG_KIT_PART=$(python3 -c "import json;print(json.load(open('$f')).get('drum_kit_part',10))" 2>/dev/null)
+            RIG_BASS=$(python3 -c "import json;print(json.load(open('$f')).get('bass_patch',''))" 2>/dev/null)
             RIG_STYLE=$(python3 -c "import json;print(json.load(open('$f')).get('drum_style','trance'))" 2>/dev/null)
             RIG_BARS=$(python3 -c "import json;print(json.load(open('$f')).get('drum_bars',8))" 2>/dev/null)
             profile_rig;;

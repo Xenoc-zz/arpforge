@@ -144,6 +144,11 @@ class LiveArp:
         self._ramp_bars = 0
         self._ramp_bar = 0
         self._drum_mode = 0
+        self._bass_mode = 0
+        self._bass_sounding: dict[int, list[int]] = {}
+        self._bass_step = 0
+        self._bass_last_tick = 0
+        self._bass_active = False
         self._last_tick = 0
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -251,6 +256,44 @@ class LiveArp:
         self._drum_mode = min(3, max(0, mode))
         if self.midi_out is not None:
             getattr(self.midi_out, "drum_mode", lambda m: None)(self._drum_mode)
+
+    def set_bass_mode(self, mode: int) -> None:
+        """Set the bass voice mode (0=normal 1=roll 2=pump)."""
+        self._bass_mode = min(2, max(0, mode))
+
+    def _schedule_bass_step(self, at_tick: int) -> None:
+        """Play one bass pulse: the chord root, an octave or two down."""
+        chord = self._active_chord()
+        if not chord:
+            return
+        note = min(chord) - 12
+        while note > 60:
+            note -= 12
+        while note < 24:
+            note += 12
+        if self._bass_mode == 2:      # pump: downbeat accent, soft offbeat
+            vel = int(127 * (0.9 if self._bass_step % 2 == 0 else 0.5))
+        else:                          # normal 8ths / roll 16ths
+            vel = int(127 * (0.8 if self._bass_mode == 0 else 0.65))
+        self._bass_step += 1
+        bass_ticks = PPQN // 2 if self._bass_mode != 1 else PPQN // 4
+        dur = int(bass_ticks * 0.85)
+        self._send(NoteOn(note, vel, channel=1))
+        self._bass_sounding.setdefault(note, []).append(at_tick + dur)
+
+    def _expire_bass(self, now_tick: int) -> None:
+        """Send due bass note-offs (channel 1)."""
+        for note in list(self._bass_sounding):
+            offs = self._bass_sounding[note]
+            due = 0
+            while due < len(offs) and offs[due] <= now_tick:
+                due += 1
+            for _ in range(due):
+                self._send(NoteOff(note, channel=1))
+            if due == len(offs):
+                del self._bass_sounding[note]
+            else:
+                self._bass_sounding[note] = offs[due:]
 
     def set_bpm_ramp(self, target_bpm: float, bars: int) -> None:
         """Set the scene's BPM ramp (target + bars) and start it."""
@@ -493,6 +536,11 @@ class LiveArp:
                 self._send(NoteOff(note))
         self._sounding.clear()
         self._pending_onsets.clear()
+        for note, offs in list(self._bass_sounding.items()):
+            for _ in offs:
+                self._send(NoteOff(note, channel=1))
+        self._bass_sounding.clear()
+        self._bass_active = False
 
     # --- scheduler --------------------------------------------------------
     def start(self) -> None:
@@ -588,6 +636,21 @@ class LiveArp:
         while self._last_tick + step_ticks <= now_tick:
             self._last_tick += step_ticks
             self._schedule_step(self._last_tick)
+
+        # bass voice (channel 1): root-note pulse on its own grid
+        # modes: 0=normal (8ths), 1=roll (16ths), 2=pump (8ths w/ downbeat accent)
+        self._expire_bass(now_tick)
+        if self._active_chord():
+            bass_ticks = PPQN // 2 if self._bass_mode != 1 else PPQN // 4
+            if not self._bass_active:
+                self._bass_active = True
+                self._bass_last_tick = now_tick - (now_tick % bass_ticks)
+                self._bass_step = 0
+            while self._bass_last_tick + bass_ticks <= now_tick:
+                self._bass_last_tick += bass_ticks
+                self._schedule_bass_step(self._bass_last_tick)
+        else:
+            self._bass_active = False
 
     def _schedule_step(self, at_tick: int) -> None:
         steps = self.pattern.steps
@@ -699,6 +762,7 @@ class LiveArp:
             "drum_mode": self._drum_mode,
             "bpm_ramp": self._ramp_to,
             "bpm_ramp_bars": self._ramp_bars,
+            "bass_mode": self._bass_mode,
         }
         with open(path, "w") as f:
             json.dump(data, f, indent=2)
@@ -718,6 +782,7 @@ class LiveArp:
         drum_mode = data.get("drum_mode", 0)
         if drum_mode:
             self.set_drum_mode(drum_mode)
+        self.set_bass_mode(data.get("bass_mode", 0))
         target = data.get("bpm_ramp")
         bars = data.get("bpm_ramp_bars", 0)
         if target is not None and bars > 0:
@@ -737,6 +802,7 @@ class LiveArp:
             "drum_mode": self._drum_mode,
             "bpm_ramp": self._ramp_to,
             "bpm_ramp_bars": self._ramp_bars,
+            "bass_mode": self._bass_mode,
         }
 
     def apply_scene(self, scene: dict) -> None:
@@ -753,6 +819,7 @@ class LiveArp:
         drum_mode = scene.get("drum_mode", 0)
         if drum_mode:
             self.set_drum_mode(drum_mode)
+        self.set_bass_mode(scene.get("bass_mode", 0))
         target = scene.get("bpm_ramp")
         bars = scene.get("bpm_ramp_bars", 0)
         if target is not None and bars > 0:
