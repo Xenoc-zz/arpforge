@@ -607,8 +607,21 @@ class LiveArp:
 
     def _run(self) -> None:
         self._last_tick = self._clock.ticks()
+        self._tick16 = self._last_tick
+        self._last_bar = self._last_tick // (4 * PPQN)
         while not self._stop.is_set():
             self.tick()
+            now = self._clock.ticks()
+            step16 = PPQN // 4  # a 16th note
+            while now - self._tick16 >= step16:
+                self._tick16 += step16
+                if self.midi_out is not None:
+                    getattr(self.midi_out, "tick16", lambda: None)()
+            bar = now // (4 * PPQN)
+            if bar != self._last_bar:
+                self._last_bar = bar
+                if self.midi_out is not None:
+                    getattr(self.midi_out, "bar_reset", lambda: None)()
             self._stop.wait(0.001)
 
     # --- persistence ------------------------------------------------------

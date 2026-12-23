@@ -40,6 +40,20 @@ class MidiOut:
                                       value=event.value, channel=event.channel))
         # OscMessage has no MIDI equivalent; ignored here.
 
+    def tick16(self) -> None:
+        """Send a 16th-note tick (CC 102) that the drum brain follows.
+
+        (rtmidi's ALSA backend can't send MIDI clock 0xF8, so we use an
+        undefined CC as a tick instead.)
+        """
+        self._port.send(self._mido.Message("control_change", control=102,
+                                           value=127, channel=0))
+
+    def bar_reset(self) -> None:
+        """Send a bar-boundary reset (CC 103); the drum brain snaps to step 0."""
+        self._port.send(self._mido.Message("control_change", control=103,
+                                           value=127, channel=0))
+
     def panic(self) -> None:
         """Send All-Notes-Off on every channel (used on stop)."""
         m = self._mido

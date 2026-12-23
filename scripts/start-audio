@@ -350,7 +350,7 @@ profile_rig() {
     ensure_sink
     local APPDIR="$HOME/kcode/kkode/arpforge"
     local PY="$APPDIR/.venv/bin/python"
-    local root="${RIG_ROOT:-57}" scale="${RIG_SCALE:-natural_minor}" bpm="${RIG_BPM:-138}"
+    local root="${RIG_ROOT:-57}" scale="${RIG_SCALE:-natural_minor}" bpm="${RIG_BPM:-123}"
     local kit="${RIG_KIT:-/usr/share/yoshimi/banks/Drums/0035-Rock Drums 1.xiz}"
     local kitpart="${RIG_KIT_PART:-10}" style="${RIG_STYLE:-trance}" bars="${RIG_BARS:-8}"
 
@@ -393,6 +393,9 @@ profile_rig() {
     connect_port "$kb" "$arpin" "MPK → Arpinator"
     connect_port "$arpout" "$yosh" "Arpinator → Yoshimi"
     connect_port "$drums" "$yosh" "DrumBrain → Yoshimi (drum kit)"
+    local drumin
+    drumin=$(wait_port -i "DrumBrain In" 8)
+    connect_port "$arpout" "$drumin" "Arpinator → DrumBrain (MIDI clock)"
     say "✓ rig ready — hold a chord"
 }
 
@@ -408,7 +411,7 @@ cmd_song() {
 {
   "arp_root": ${RIG_ROOT:-57},
   "arp_scale": "${RIG_SCALE:-natural_minor}",
-  "arp_bpm": ${RIG_BPM:-138},
+  "arp_bpm": ${RIG_BPM:-123},
   "drum_kit": "${RIG_KIT:-/usr/share/yoshimi/banks/Drums/0035-Rock Drums 1.xiz}",
   "drum_kit_part": ${RIG_KIT_PART:-10},
   "drum_style": "${RIG_STYLE:-trance}",
@@ -422,7 +425,7 @@ EOF
             [ -f "$f" ] || { warn "song '$name' not found"; return 1; }
             RIG_ROOT=$(python3 -c "import json;print(json.load(open('$f')).get('arp_root',57))" 2>/dev/null)
             RIG_SCALE=$(python3 -c "import json;print(json.load(open('$f')).get('arp_scale','natural_minor'))" 2>/dev/null)
-            RIG_BPM=$(python3 -c "import json;print(json.load(open('$f')).get('arp_bpm',138))" 2>/dev/null)
+            RIG_BPM=$(python3 -c "import json;print(json.load(open('$f')).get('arp_bpm',123))" 2>/dev/null)
             RIG_KIT=$(python3 -c "import json;print(json.load(open('$f')).get('drum_kit',''))" 2>/dev/null)
             RIG_KIT_PART=$(python3 -c "import json;print(json.load(open('$f')).get('drum_kit_part',10))" 2>/dev/null)
             RIG_STYLE=$(python3 -c "import json;print(json.load(open('$f')).get('drum_style','trance'))" 2>/dev/null)

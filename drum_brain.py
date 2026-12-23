@@ -324,28 +324,40 @@ def describe_step(m: int) -> str:
 
 # ------------------------------------------------------------- MIDI out
 def play_midi(steps: list[int], bpm: int, port: str, loop: bool) -> None:
+    """Stream the groove as MIDI, synced to an incoming MIDI clock.
+
+    Opens an input port 'DrumBrain In' and follows the MIDI clock (24 PPQN)
+    that Arpinator sends: every 6 pulses (one 16th note) it plays the next step,
+    turning off the previous step's notes. Start/Stop reset the step position.
+    """
     import time
     try:
         import mido
     except ImportError:
         raise SystemExit("mido not installed — pip install mido python-rtmidi")
     out = mido.open_output(port, virtual=True)
-    step_s = 60.0 / bpm / 4.0  # a 16th note, in seconds
-    print(f"sending {len(steps) // 16} bar(s) @ {bpm} BPM to port '{port}' "
-          f"(Ctrl-C to stop)")
+    inp = mido.open_input("DrumBrain In", virtual=True)
+    step = 0
+    print(f"following Arpinator's 16th-note tick (CC 102) on 'DrumBrain In' "
+          f"({len(steps) // 16} bar(s)) — Ctrl-C to stop")
     try:
         while True:
-            for m in steps:
-                t0 = time.time()
-                for name in mask_names(m):
-                    out.send(mido.Message("note_on", note=DRUMS[name],
-                                          velocity=_ACCENT[name], channel=9))
-                time.sleep(max(0.0, step_s * 0.6 - (time.time() - t0)))
-                for name in mask_names(m):
-                    out.send(mido.Message("note_off", note=DRUMS[name],
-                                          velocity=0, channel=9))
-                time.sleep(max(0.0, step_s * 0.4 - (time.time() - t0)))
-            if not loop:
+            for msg in inp.iter_pending():
+                if msg.type == "control_change":
+                    if msg.control == 102:   # 16th-note tick
+                        prev = steps[(step - 1) % len(steps)]
+                        for name in mask_names(prev):
+                            out.send(mido.Message("note_off", note=DRUMS[name],
+                                                  velocity=0, channel=9))
+                        m = steps[step % len(steps)]
+                        for name in mask_names(m):
+                            out.send(mido.Message("note_on", note=DRUMS[name],
+                                                  velocity=_ACCENT[name], channel=9))
+                        step += 1
+                    elif msg.control == 103:  # bar reset
+                        step = 0
+            time.sleep(0.001)
+            if not loop and step >= len(steps):
                 break
     except KeyboardInterrupt:
         pass
@@ -353,6 +365,7 @@ def play_midi(steps: list[int], bpm: int, port: str, loop: bool) -> None:
         for n in DRUMS.values():
             out.send(mido.Message("note_off", note=n, velocity=0, channel=9))
         out.close()
+        inp.close()
 
 
 def export_midi(steps: list[int], bpm: int, path: str) -> None:
