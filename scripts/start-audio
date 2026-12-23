@@ -358,7 +358,7 @@ profile_rig() {
 
     # 1. Arpinator — the headless arpeggiator (MPK in -> arp out)
     if ! pgrep -f "arpforge live" >/dev/null 2>&1; then
-        ( cd "$APPDIR" && nohup "$PY" -m arpforge live --root "$root" --scale "$scale" --bpm "$bpm" > /tmp/arp-live.log 2>&1 & )
+        ( cd "$APPDIR" && nohup "$PY" -m arpforge live --root "$root" --scale "$scale" --bpm "$bpm" --build-target "${RIG_BUILD_TARGET:-150}" --build-bars "${RIG_BUILD_BARS:-4}" > /tmp/arp-live.log 2>&1 & )
         sleep 1; say "  ✓ Arpinator ($root/$scale @$bpm)"
     else
         say "Arpinator already running"
