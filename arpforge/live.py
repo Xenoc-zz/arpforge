@@ -134,6 +134,8 @@ class LiveArp:
         self.expression_cc = 11                  # expression pedal -> macro sweep
         self.expression_cycle_cc = 65            # portamento switch -> next macro
         self.save_scene_cc: int | None = 66      # spare CC: save state as a scene
+        self.drum_mode_cc: int | None = 67      # CC 67: cycle drum mode (normal/stomper/roll/solo)
+        self.bass_mode_cc: int | None = 68      # CC 68: cycle bass mode (normal/roll/pump)
         self._learn_scene_trigger = False
         self.scene_index = -1
         self.scene_timeline: list[tuple[int, str]] = []   # (bar, scene_name)
@@ -419,6 +421,10 @@ class LiveArp:
             self.cycle_expression_target()
         if self.save_scene_cc is not None and cc == self.save_scene_cc and value >= 64:
             self._save_next_scene()
+        if self.drum_mode_cc is not None and cc == self.drum_mode_cc and value >= 64:
+            self.set_drum_mode((self._drum_mode + 1) % 4)
+        if self.bass_mode_cc is not None and cc == self.bass_mode_cc and value >= 64:
+            self.set_bass_mode((self._bass_mode + 1) % 3)
         if self._learn_macro is not None:
             self.macros.learn(self._learn_macro, cc)
             self._learn_macro = None

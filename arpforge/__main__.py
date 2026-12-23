@@ -48,11 +48,19 @@ def main(argv=None) -> int:
     live.add_argument("--seconds", type=float, default=None,
                       help="auto-stop after N seconds")
 
-    scene = sub.add_parser("scene", help="manage scenes (list, order, loop)")
-    scene.add_argument("action", choices=["list", "order", "loop", "timeline"],
+    scene = sub.add_parser("scene", help="manage scenes (list, order, loop, set)")
+    scene.add_argument("action", choices=["list", "order", "loop", "timeline", "set"],
                        help="what to do")
     scene.add_argument("names", nargs="*",
                        help="scene names (for 'order'), or on/off (for 'loop')")
+    scene.add_argument("--drum-mode", type=int, metavar="N",
+                       help="0=normal 1=stomper 2=roll 3=solo")
+    scene.add_argument("--bass-mode", type=int, metavar="N",
+                       help="0=normal 1=roll 2=pump")
+    scene.add_argument("--bpm-ramp", type=float, metavar="TARGET",
+                       help="accelerate to this BPM over --bpm-ramp-bars bars")
+    scene.add_argument("--bpm-ramp-bars", type=int, metavar="N",
+                       help="bars over which --bpm-ramp accelerates")
 
     args = parser.parse_args(argv)
     if args.cmd is None:
@@ -194,6 +202,28 @@ def _run_scene(args) -> int:
         scenes["_timeline"] = tl
         json.dump(scenes, open(path, "w"), indent=2)
         print("timeline:", " -> ".join(f"{b}:{n}" for b, n in tl))
+        return 0
+    if args.action == "set":
+        if not args.names:
+            warn = "usage: arpforge scene set <name> [--drum-mode N] [--bass-mode N] [--bpm-ramp TARGET --bpm-ramp-bars N]"
+            print(warn)
+            return 1
+        name = args.names[0]
+        if name not in scenes:
+            print(f"no scene named '{name}' — save one first (CC 66), or run 'scene list'")
+            return 1
+        sc = scenes[name]
+        if args.drum_mode is not None:
+            sc["drum_mode"] = min(3, max(0, args.drum_mode))
+        if args.bass_mode is not None:
+            sc["bass_mode"] = min(2, max(0, args.bass_mode))
+        if args.bpm_ramp is not None:
+            sc["bpm_ramp"] = args.bpm_ramp
+            sc["bpm_ramp_bars"] = args.bpm_ramp_bars or 4
+        json.dump(scenes, open(path, "w"), indent=2)
+        dm = sc.get("drum_mode", 0); bm = sc.get("bass_mode", 0)
+        print(f"scene '{name}': drum_mode={dm} bass_mode={bm} "
+              f"bpm_ramp={sc.get('bpm_ramp')}@{sc.get('bpm_ramp_bars', 0)}bars")
         return 0
     return 0
 
