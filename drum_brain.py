@@ -53,9 +53,9 @@ _NAMES = list(DRUMS)
 # per-drum velocity accent (the "great drum sounds" feel comes from the voice,
 # but a good accent map helps it groove)
 _ACCENT = {
-    "kick": 108, "snare": 96, "clap": 96, "rim": 80, "chat": 76,
-    "ohat": 80, "ride": 74, "tom_lo": 88, "tom_mid": 86, "tom_hi": 84,
-    "crash": 92, "perc": 70,
+    "kick": 86, "snare": 77, "clap": 77, "rim": 64, "chat": 61,
+    "ohat": 64, "ride": 59, "tom_lo": 70, "tom_mid": 69, "tom_hi": 67,
+    "crash": 74, "perc": 56,
 }
 
 

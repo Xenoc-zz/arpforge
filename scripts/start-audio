@@ -352,6 +352,7 @@ profile_rig() {
     local PY="$APPDIR/.venv/bin/python"
     local root="${RIG_ROOT:-57}" scale="${RIG_SCALE:-natural_minor}" bpm="${RIG_BPM:-123}"
     local kit="${RIG_KIT:-/usr/share/yoshimi/banks/Drums/0035-Rock Drums 1.xiz}"
+    local synth="${RIG_SYNTH:-/usr/share/yoshimi/banks/Arpeggios/0003-Arpeggio3.xiz}"
     local kitpart="${RIG_KIT_PART:-10}" style="${RIG_STYLE:-trance}" bars="${RIG_BARS:-8}"
 
     # 1. Arpinator — the headless arpeggiator (MPK in -> arp out)
@@ -375,8 +376,8 @@ profile_rig() {
     bin=$(find_bin yoshimi)
     if [ -z "$bin" ]; then warn "Yoshimi not installed (sudo apt-get install yoshimi)"; return 1; fi
     if ! pgrep -x yoshimi >/dev/null 2>&1; then
-        nohup "$bin" -a -L "$kit@$kitpart" > /tmp/yoshimi.log 2>&1 &
-        sleep 2; say "  ✓ Yoshimi (+kit on part $kitpart)"
+        nohup "$bin" -a -L "$synth@1" -L "$kit@$kitpart" > /tmp/yoshimi.log 2>&1 &
+        sleep 2; say "  ✓ Yoshimi (Arpeggio3 on part 1, kit on part $kitpart)"
     else
         say "Yoshimi already running"
     fi
