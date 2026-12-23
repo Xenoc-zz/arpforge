@@ -139,6 +139,11 @@ class LiveArp:
         self.scene_timeline: list[tuple[int, str]] = []   # (bar, scene_name)
         self._timeline_start_tick = 0
         self._timeline_fired: set = set()
+        self._ramp_to: float | None = None
+        self._ramp_from = 0.0
+        self._ramp_bars = 0
+        self._ramp_bar = 0
+        self._drum_mode = 0
         self._last_tick = 0
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -192,7 +197,7 @@ class LiveArp:
         for p in self.params.params.values():
             p.value = p.default
         if isinstance(self._clock, TempoClock):
-            self._clock.bpm = self.params.get("bpm")
+            self._clock.set_bpm(self.params.get("bpm"))
         self._refresh()
 
     def _scene_names(self) -> list[str]:
@@ -233,6 +238,23 @@ class LiveArp:
         """Restart the tape from the current clock position."""
         self._timeline_start_tick = self._clock.ticks()
         self._timeline_fired = set()
+
+    def ramp_to(self, target_bpm: float, bars: int) -> None:
+        """Start a stepped tempo ramp to target_bpm over 'bars' bars."""
+        self._ramp_from = self._clock.bpm
+        self._ramp_to = float(target_bpm)
+        self._ramp_bars = max(1, bars)
+        self._ramp_bar = 0
+
+    def set_drum_mode(self, mode: int) -> None:
+        """Set the drum directive (0=normal 1=stomper 2=roll 3=solo)."""
+        self._drum_mode = min(3, max(0, mode))
+        if self.midi_out is not None:
+            getattr(self.midi_out, "drum_mode", lambda m: None)(self._drum_mode)
+
+    def set_bpm_ramp(self, target_bpm: float, bars: int) -> None:
+        """Set the scene's BPM ramp (target + bars) and start it."""
+        self.ramp_to(target_bpm, bars)
 
     def _save_next_scene(self) -> str:
         """Snapshot the current state as 'scene-N' (auto-numbered)."""
@@ -379,7 +401,7 @@ class LiveArp:
         if _REGEN & set(changed):
             self._refresh()
         if "bpm" in changed and isinstance(self._clock, TempoClock):
-            self._clock.bpm = self.params.get("bpm")
+            self._clock.set_bpm(self.params.get("bpm"))
         if self.osc_out is not None:
             for name in changed:
                 self._send_osc(f"/arp/param/{name}", self.params.get(name))
@@ -392,7 +414,7 @@ class LiveArp:
         if name in _REGEN:
             self._refresh()
         if name == "bpm" and isinstance(self._clock, TempoClock):
-            self._clock.bpm = value
+            self._clock.set_bpm(value)
 
     def release_all(self) -> None:
         self._all_notes_off()
@@ -627,6 +649,15 @@ class LiveArp:
                 self._last_bar = bar
                 if self.midi_out is not None:
                     getattr(self.midi_out, "bar_reset", lambda: None)()
+                if self._ramp_to is not None:
+                    self._ramp_bar += 1
+                    if self._ramp_bar <= self._ramp_bars:
+                        frac = self._ramp_bar / self._ramp_bars
+                        new_bpm = self._ramp_from + (self._ramp_to - self._ramp_from) * frac
+                        if isinstance(self._clock, TempoClock):
+                            self._clock.set_bpm(new_bpm)
+                    else:
+                        self._ramp_to = None
             self._stop.wait(0.001)
 
     # --- persistence ------------------------------------------------------
@@ -665,6 +696,9 @@ class LiveArp:
             "progression": [list(c) for c in self.progression],
             "bars_per_chord": self.bars_per_chord,
             "progression_on": self.progression_on,
+            "drum_mode": self._drum_mode,
+            "bpm_ramp": self._ramp_to,
+            "bpm_ramp_bars": self._ramp_bars,
         }
         with open(path, "w") as f:
             json.dump(data, f, indent=2)
@@ -680,7 +714,14 @@ class LiveArp:
         self.progression_on = data.get("progression_on", False)
         self._prog_idx = -1
         if isinstance(self._clock, TempoClock):
-            self._clock.bpm = self.params.get("bpm")
+            self._clock.set_bpm(self.params.get("bpm"))
+        drum_mode = data.get("drum_mode", 0)
+        if drum_mode:
+            self.set_drum_mode(drum_mode)
+        target = data.get("bpm_ramp")
+        bars = data.get("bpm_ramp_bars", 0)
+        if target is not None and bars > 0:
+            self.ramp_to(target, bars)
         self._refresh()
 
     # --- scenes (named snapshots) -----------------------------------------
@@ -693,6 +734,9 @@ class LiveArp:
             "progression": [list(c) for c in self.progression],
             "bars_per_chord": self.bars_per_chord,
             "progression_on": self.progression_on,
+            "drum_mode": self._drum_mode,
+            "bpm_ramp": self._ramp_to,
+            "bpm_ramp_bars": self._ramp_bars,
         }
 
     def apply_scene(self, scene: dict) -> None:
@@ -705,7 +749,14 @@ class LiveArp:
         self.progression_on = scene.get("progression_on", False)
         self._prog_idx = -1
         if isinstance(self._clock, TempoClock):
-            self._clock.bpm = self.params.get("bpm")
+            self._clock.set_bpm(self.params.get("bpm"))
+        drum_mode = scene.get("drum_mode", 0)
+        if drum_mode:
+            self.set_drum_mode(drum_mode)
+        target = scene.get("bpm_ramp")
+        bars = scene.get("bpm_ramp_bars", 0)
+        if target is not None and bars > 0:
+            self.ramp_to(target, bars)
         self._refresh()
 
     def _scenes_path(self, path: str | None = None) -> str:
@@ -800,7 +851,7 @@ class LiveArp:
         mp = data.get("manual_pattern")
         self._prog_idx = -1
         if isinstance(self._clock, TempoClock):
-            self._clock.bpm = self.params.get("bpm")
+            self._clock.set_bpm(self.params.get("bpm"))
         if self.manual and mp:
             self.pattern = Pattern(name="manual", pitch_mode="absolute",
                                    steps=[Step(**d) for d in mp])

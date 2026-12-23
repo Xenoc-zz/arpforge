@@ -54,6 +54,12 @@ class MidiOut:
         self._port.send(self._mido.Message("control_change", control=103,
                                            value=127, channel=0))
 
+    def drum_mode(self, mode: int) -> None:
+        """Send the drum directive CC (104): 0=normal 1=stomper 2=roll 3=solo."""
+        self._port.send(self._mido.Message("control_change", control=104,
+                                           value=min(3, max(0, mode)) * 32,
+                                           channel=0))
+
     def panic(self) -> None:
         """Send All-Notes-Off on every channel (used on stop)."""
         m = self._mido

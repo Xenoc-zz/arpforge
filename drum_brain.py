@@ -294,6 +294,15 @@ STYLES: dict[str, list[str]] = {
 }
 
 
+# Fixed "directive" patterns (selected live via CC 104) — the build/drop shapes.
+MODES = {
+    "stomper": "kick  x...x...x...x...\nchat  ..x...x...x...x.\n",
+    "roll":    "snare xxxxxxxxxxxxxxxx\nkick  x...............\n",
+    "solo":    "kick  x...x...x...x...\nsnare ....x.......x...\n"
+               "tom_lo ....x...x...x...\ncrash x...............\n",
+}
+
+
 def build_brain(style: str) -> DrumBrain:
     if style not in STYLES:
         raise SystemExit(f"unknown style '{style}' — try: {', '.join(STYLES)}")
@@ -324,11 +333,10 @@ def describe_step(m: int) -> str:
 
 # ------------------------------------------------------------- MIDI out
 def play_midi(steps: list[int], bpm: int, port: str, loop: bool) -> None:
-    """Stream the groove as MIDI, synced to an incoming MIDI clock.
+    """Stream the groove as MIDI, synced to Arpinator's 16th-note tick (CC 102).
 
-    Opens an input port 'DrumBrain In' and follows the MIDI clock (24 PPQN)
-    that Arpinator sends: every 6 pulses (one 16th note) it plays the next step,
-    turning off the previous step's notes. Start/Stop reset the step position.
+    Follows a mode CC (104): 0=normal, 1=stomper, 2=roll, 3=solo, so a scene can
+    switch the drums' behavior live (four-on-floor thump, snare roll, solo).
     """
     import time
     try:
@@ -337,27 +345,33 @@ def play_midi(steps: list[int], bpm: int, port: str, loop: bool) -> None:
         raise SystemExit("mido not installed — pip install mido python-rtmidi")
     out = mido.open_output(port, virtual=True)
     inp = mido.open_input("DrumBrain In", virtual=True)
+    patterns = [steps] + [parse_groove(MODES[n]) for n in ("stomper", "roll", "solo")]
+    mode = 0
     step = 0
-    print(f"following Arpinator's 16th-note tick (CC 102) on 'DrumBrain In' "
-          f"({len(steps) // 16} bar(s)) — Ctrl-C to stop")
+    print(f"following Arpinator's tick on 'DrumBrain In' "
+          f"(CC 104: 0=normal 1=stomper 2=roll 3=solo) — Ctrl-C to stop")
     try:
         while True:
             for msg in inp.iter_pending():
                 if msg.type == "control_change":
                     if msg.control == 102:   # 16th-note tick
-                        prev = steps[(step - 1) % len(steps)]
+                        pat = patterns[mode]
+                        prev = pat[(step - 1) % len(pat)]
                         for name in mask_names(prev):
                             out.send(mido.Message("note_off", note=DRUMS[name],
                                                   velocity=0, channel=9))
-                        m = steps[step % len(steps)]
+                        m = pat[step % len(pat)]
                         for name in mask_names(m):
                             out.send(mido.Message("note_on", note=DRUMS[name],
                                                   velocity=_ACCENT[name], channel=9))
                         step += 1
                     elif msg.control == 103:  # bar reset
                         step = 0
+                    elif msg.control == 104:  # mode select
+                        mode = min(len(patterns) - 1, max(0, msg.value // 32))
+                        step = 0
             time.sleep(0.001)
-            if not loop and step >= len(steps):
+            if not loop and step >= len(patterns[mode]):
                 break
     except KeyboardInterrupt:
         pass

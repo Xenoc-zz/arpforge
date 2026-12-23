@@ -55,10 +55,18 @@ class TempoClock:
     def __init__(self, bpm: float = 120.0):
         self.bpm = float(bpm)
         self._t0 = _time.monotonic()
+        self._acc = 0.0
 
     def reset(self) -> None:
         self._t0 = _time.monotonic()
+        self._acc = 0.0
 
     def ticks(self) -> int:
         elapsed = _time.monotonic() - self._t0
-        return int(elapsed * self.bpm * PPQN / 60.0)
+        return int(self._acc + elapsed * self.bpm * PPQN / 60.0)
+
+    def set_bpm(self, bpm: float) -> None:
+        """Change tempo without jumping the tick position (rebases the origin)."""
+        self._acc = float(self.ticks())
+        self._t0 = _time.monotonic()
+        self.bpm = float(bpm)
