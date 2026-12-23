@@ -179,3 +179,29 @@ class TestLiveStateRoundTrip(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestBuildDropPedal(unittest.TestCase):
+    """Sustain pedal (CC 64) toggles build -> drop -> normal."""
+
+    def test_cycle(self):
+        arp = LiveArp(root=57, scale="natural_minor", bpm=123)
+        arp.build_target_bpm = 150.0
+        # press 1 -> build (roll + ramp)
+        arp.on_cc(64, 127)
+        self.assertEqual(arp._drop_state, 1)
+        self.assertEqual(arp._drum_mode, 2)
+        self.assertEqual(arp._bass_mode, 1)
+        self.assertEqual(arp._ramp_to, 150.0)
+        # press 2 -> drop (stomper + pump at peak)
+        arp.on_cc(64, 127)
+        self.assertEqual(arp._drop_state, 2)
+        self.assertEqual(arp._drum_mode, 1)
+        self.assertEqual(arp._bass_mode, 2)
+        self.assertEqual(arp._clock.bpm, 150.0)
+        # press 3 -> reset (normal + home tempo)
+        arp.on_cc(64, 127)
+        self.assertEqual(arp._drop_state, 0)
+        self.assertEqual(arp._drum_mode, 0)
+        self.assertEqual(arp._bass_mode, 0)
+        self.assertAlmostEqual(arp._clock.bpm, 123.0, places=3)

@@ -47,6 +47,10 @@ def main(argv=None) -> int:
                       help="file to persist MIDI CC bindings")
     live.add_argument("--seconds", type=float, default=None,
                       help="auto-stop after N seconds")
+    live.add_argument("--build-target", type=float, default=150.0, metavar="BPM",
+                      help="build/drop pedal ramps to this BPM")
+    live.add_argument("--build-bars", type=int, default=4, metavar="N",
+                      help="bars over which the build pedal ramps")
 
     scene = sub.add_parser("scene", help="manage scenes (list, order, loop, set)")
     scene.add_argument("action", choices=["list", "order", "loop", "timeline", "set"],
@@ -134,6 +138,8 @@ def _run_live(args) -> int:
     arp = LiveArp(root=args.root, scale=args.scale, bpm=args.bpm,
                   midi_out=midi_out, midi_in=midi_in, osc_out=osc_out,
                   clock=clock, mappings_path=args.mappings)
+    arp.build_target_bpm = args.build_target
+    arp.build_bars = args.build_bars
     for param in args.learn:
         arp.learn(param)
 

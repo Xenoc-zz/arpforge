@@ -130,12 +130,17 @@ class LiveArp:
         self._learn_macro: str | None = None
         self._learn_progression = False
         self.progression_cc: int | None = None
-        self.scene_trigger_cc: int | None = 64   # sustain switch -> next scene
+        self.scene_trigger_cc: int | None = None   # manual next-scene CC (off by default)
         self.expression_cc = 11                  # expression pedal -> macro sweep
         self.expression_cycle_cc = 65            # portamento switch -> next macro
         self.save_scene_cc: int | None = 66      # spare CC: save state as a scene
-        self.drum_mode_cc: int | None = 67      # CC 67: cycle drum mode (normal/stomper/roll/solo)
-        self.bass_mode_cc: int | None = 68      # CC 68: cycle bass mode (normal/roll/pump)
+        self.drum_mode_cc: int | None = 67       # CC 67: cycle drum mode
+        self.bass_mode_cc: int | None = 68       # CC 68: cycle bass mode
+        self.build_drop_cc: int | None = 64      # sustain pedal -> build/drop toggle
+        self._drop_state = 0                     # 0=normal 1=build 2=drop
+        self._build_start_bpm = 120.0
+        self.build_target_bpm = 150.0            # where the build ramps to
+        self.build_bars = 4                      # bars over which the build ramps
         self._learn_scene_trigger = False
         self.scene_index = -1
         self.scene_timeline: list[tuple[int, str]] = []   # (bar, scene_name)
@@ -194,7 +199,8 @@ class LiveArp:
         self.params.set_bindings(dict(DEFAULT_CC_MAP))
         # Pedals: expression -> Tension macro (sweep the build), switches -> scenes.
         self.macros.learn("Tension", 11)   # CC 11 = expression pedal
-        self.scene_trigger_cc = 64          # CC 64 = sustain switch -> next scene
+        self.scene_trigger_cc = None        # manual next-scene off (timeline drives scenes)
+        self.build_drop_cc = 64             # CC 64 = sustain pedal -> build/drop toggle
         self.expression_cycle_cc = 65       # CC 65 = portamento switch -> next macro
         if self.mappings_path:
             self.save_mappings(self.mappings_path)
@@ -262,6 +268,42 @@ class LiveArp:
     def set_bass_mode(self, mode: int) -> None:
         """Set the bass voice mode (0=normal 1=roll 2=pump)."""
         self._bass_mode = min(2, max(0, mode))
+
+    # --- build / drop pedal (sustain switch) ------------------------------
+    def _build_drop_toggle(self) -> None:
+        """Cycle the build/drop pedal: normal -> build -> drop -> normal."""
+        if self._drop_state == 0:
+            self.trigger_build()
+        elif self._drop_state == 1:
+            self.trigger_drop()
+        else:
+            self.reset_drop()
+
+    def trigger_build(self) -> None:
+        """Build: drums+bass go to roll, BPM ramps up to the target."""
+        self._build_start_bpm = self._clock.bpm
+        self._drop_state = 1
+        self.set_drum_mode(2)   # roll
+        self.set_bass_mode(1)   # roll
+        self.ramp_to(self.build_target_bpm, self.build_bars)
+
+    def trigger_drop(self) -> None:
+        """Drop: stomper + pump bass land at the peak BPM."""
+        self._drop_state = 2
+        self._ramp_to = None
+        if isinstance(self._clock, TempoClock):
+            self._clock.set_bpm(self.build_target_bpm)
+        self.set_drum_mode(1)   # stomper
+        self.set_bass_mode(2)   # pump
+
+    def reset_drop(self) -> None:
+        """Back to normal: drums/bass normal, BPM returns to the pre-build tempo."""
+        self._drop_state = 0
+        self._ramp_to = None
+        if isinstance(self._clock, TempoClock):
+            self._clock.set_bpm(self._build_start_bpm)
+        self.set_drum_mode(0)
+        self.set_bass_mode(0)
 
     def _schedule_bass_step(self, at_tick: int) -> None:
         """Play one bass pulse: the chord root, an octave or two down."""
@@ -421,6 +463,8 @@ class LiveArp:
             self.cycle_expression_target()
         if self.save_scene_cc is not None and cc == self.save_scene_cc and value >= 64:
             self._save_next_scene()
+        if self.build_drop_cc is not None and cc == self.build_drop_cc and value >= 64:
+            self._build_drop_toggle()
         if self.drum_mode_cc is not None and cc == self.drum_mode_cc and value >= 64:
             self.set_drum_mode((self._drum_mode + 1) % 4)
         if self.bass_mode_cc is not None and cc == self.bass_mode_cc and value >= 64:
@@ -899,6 +943,8 @@ class LiveArp:
             "progression_on": self.progression_on,
             "progression_cc": self.progression_cc,
             "scene_trigger_cc": self.scene_trigger_cc,
+            "build_target_bpm": self.build_target_bpm,
+            "build_bars": self.build_bars,
             "manual": self.manual,
             "manual_pattern": ([asdict(s) for s in self.pattern.steps]
                                if self.manual else None),
@@ -924,6 +970,8 @@ class LiveArp:
         self.progression_on = data.get("progression_on", False)
         self.progression_cc = data.get("progression_cc")
         self.scene_trigger_cc = data.get("scene_trigger_cc")
+        self.build_target_bpm = data.get("build_target_bpm", 150.0)
+        self.build_bars = data.get("build_bars", 4)
         self.manual = bool(data.get("manual", False))
         mp = data.get("manual_pattern")
         self._prog_idx = -1
