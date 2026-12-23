@@ -30,23 +30,23 @@ DEFAULT_STATE = "~/.config/arpforge/state.json"
 DEFAULT_SCENES = "~/.config/arpforge/scenes.json"
 STATUS_PATH = "~/.config/arpforge/status.txt"
 
-# Sensible default CC -> parameter map for the MPK261 (mod wheel + faders + knobs).
-# CC numbers are MPK261-configurable; tweakable via the 🔗 MIDI-learn buttons.
-# 1 = mod wheel, 64 = sustain pedal, 12-19 = faders, 70-74 = knobs.
+# Default CC -> parameter map for the MPK261 (preset 24 "MidiOut").
+# Faders F1-F8 = 18, 21-27; knobs K1-K8 = 3, 9, 14-17, 20, 19; mod wheel = 1.
 DEFAULT_CC_MAP = {
-    "trance_pump": 1,
-    "gate": 12,
-    "density": 13,
-    "velocity": 14,
-    "swing": 15,
-    "octave_amount": 16,
-    "rhythm_amount": 17,
-    "humanize": 18,
-    "shape": 70,
-    "octaves": 71,
-    "trance_gate": 72,
-    "trance_gate_len": 73,
-    "anchor_pattern": 74,
+    "trance_pump": 1,      # mod wheel
+    "gate": 18,            # F1
+    "density": 21,         # F2
+    "velocity": 22,        # F3
+    "swing": 23,           # F4
+    "octave_amount": 24,   # F5
+    "rhythm_amount": 25,   # F6
+    "humanize": 26,        # F7
+    "bpm": 27,             # F8 — speed
+    "shape": 3,            # K1
+    "octaves": 9,          # K2
+    "trance_gate": 14,     # K3
+    "trance_gate_len": 15, # K4
+    "anchor_pattern": 16,  # K5
 }
 
 # params whose change requires regenerating the pattern (vs. applied live)
@@ -149,6 +149,11 @@ class LiveArp:
         # already bound the expression pedal to a macro.
         if self.current_expression_target() is None:
             self.macros.learn("Tension", 11)
+        # Default param CC bindings (the MPK faders/knobs control these params).
+        for name, cc in DEFAULT_CC_MAP.items():
+            param = self.params.params.get(name)
+            if param is not None and param.cc is None:
+                param.cc = cc
         # scene timeline ("_timeline": [[bar, name], ...]) from scenes.json
         self.scene_timeline = [tuple(item) for item in
                                self.load_scenes().get("_timeline", [])]

@@ -9,8 +9,9 @@ class TestMappings(unittest.TestCase):
         arp.apply_default_mappings()
         b = arp.params.bindings()
         self.assertEqual(b.get("trance_pump"), 1)
-        self.assertEqual(b.get("gate"), 12)
-        self.assertEqual(b.get("shape"), 70)
+        self.assertEqual(b.get("gate"), 18)
+        self.assertEqual(b.get("shape"), 3)
+        self.assertEqual(b.get("bpm"), 27)
 
     def test_reset_to_defaults(self):
         arp = LiveArp(root=57)
