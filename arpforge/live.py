@@ -317,9 +317,9 @@ class LiveArp:
         while note < 24:
             note += 12
         if self._bass_mode == 2:      # pump: downbeat accent, soft offbeat
-            vel = int(127 * (0.9 if self._bass_step % 2 == 0 else 0.5))
-        else:                          # normal 8ths / roll 16ths
-            vel = int(127 * (0.8 if self._bass_mode == 0 else 0.65))
+            vel = int(127 * (0.6 if self._bass_step % 2 == 0 else 0.35))
+        else:                          # normal 8ths / roll 16ths (kept under the lead)
+            vel = int(127 * (0.5 if self._bass_mode == 0 else 0.42))
         self._bass_step += 1
         bass_ticks = PPQN // 2 if self._bass_mode != 1 else PPQN // 4
         dur = int(bass_ticks * 0.85)
