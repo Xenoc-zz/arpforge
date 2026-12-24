@@ -48,6 +48,7 @@ DEFAULT_CC_MAP = {
     "trance_gate_len": 15, # K4
     "anchor_pattern": 16,  # K5
     "build_target": 17,    # K6 — where the build pedal peaks (BPM)
+    "bass_level": 20,      # K7 — bass voice level (0=off, 1=full)
 }
 
 # params whose change requires regenerating the pattern (vs. applied live)
@@ -104,6 +105,7 @@ class LiveArp:
         p(Parameter("trance_pump", 0.0, 0.0, 1.0))
         p(Parameter("bpm", bpm, 40.0, 240.0))
         p(Parameter("build_target", 150.0, 60.0, 240.0))  # build pedal peaks here
+        p(Parameter("bass_level", 0.5, 0.0, 1.0))         # bass voice level (knob)
         p(Parameter("hold_mode", "none",
                     choices=["none", "hold_all", "latch", "chord", "toggle"]))
 
@@ -316,10 +318,13 @@ class LiveArp:
             note -= 12
         while note < 24:
             note += 12
+        level = self.params.get("bass_level")   # 0.0 (off) .. 1.0 (full)
+        if level <= 0.0:
+            return
         if self._bass_mode == 2:      # pump: downbeat accent, soft offbeat
-            vel = int(127 * (0.6 if self._bass_step % 2 == 0 else 0.35))
-        else:                          # normal 8ths / roll 16ths (kept under the lead)
-            vel = int(127 * (0.5 if self._bass_mode == 0 else 0.42))
+            vel = int(127 * level * (0.9 if self._bass_step % 2 == 0 else 0.5))
+        else:                          # normal 8ths / roll 16ths (under the lead)
+            vel = int(127 * level * (0.8 if self._bass_mode == 0 else 0.65))
         self._bass_step += 1
         bass_ticks = PPQN // 2 if self._bass_mode != 1 else PPQN // 4
         dur = int(bass_ticks * 0.85)
