@@ -377,7 +377,7 @@ profile_rig() {
     bin=$(find_bin yoshimi)
     if [ -z "$bin" ]; then warn "Yoshimi not installed (sudo apt-get install yoshimi)"; return 1; fi
     if ! pgrep -x yoshimi >/dev/null 2>&1; then
-        nohup "$bin" -a -L "$synth@1" -L "$bass@2" -L "$kit@$kitpart" > /tmp/yoshimi.log 2>&1 &
+        FLTK_BACKEND=x11 nohup "$bin" -a -L "$synth@1" -L "$bass@2" -L "$kit@$kitpart" > /tmp/yoshimi.log 2>&1 &
         sleep 2; say "  ✓ Yoshimi (lead p1, bass p2, kit p$kitpart)"
     else
         say "Yoshimi already running"
