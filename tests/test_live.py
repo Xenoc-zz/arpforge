@@ -217,9 +217,24 @@ class TestBuildDropPedal(unittest.TestCase):
     def test_expression_pedal_autocalibration(self):
         arp = LiveArp(root=57, scale="natural_minor")
         arp.macros.learn("Tension", 11)
-        arp.on_cc(11, 36)   # establish toe-up
-        arp.on_cc(11, 127)  # establish toe-down
-        arp.on_cc(11, 36)   # -> density should hit the sparse end
-        self.assertAlmostEqual(arp.params.get("density"), 0.35, places=2)
-        arp.on_cc(11, 127)  # -> density should hit the dense end
+        # establish range (debounced: 2 readings each)
+        arp.on_cc(11, 36); arp.on_cc(11, 36)
+        arp.on_cc(11, 127); arp.on_cc(11, 127)
+        arp.on_cc(11, 36)   # toe-up -> sparse + soft + narrow
+        self.assertAlmostEqual(arp.params.get("density"), 0.15, places=2)
+        self.assertEqual(arp.params.get("octaves"), 1)
+        arp.on_cc(11, 127)  # toe-down -> dense + loud + wide
         self.assertAlmostEqual(arp.params.get("density"), 1.0, places=2)
+        self.assertEqual(arp.params.get("octaves"), 4)
+
+    def test_expression_pedal_glitch_ignored(self):
+        arp = LiveArp(root=57, scale="natural_minor")
+        arp.macros.learn("Tension", 11)
+        arp.on_cc(11, 40); arp.on_cc(11, 40)   # real min = 40
+        arp.on_cc(11, 127); arp.on_cc(11, 127) # real max = 127
+        arp.on_cc(11, 0)    # single stray glitch (dirty pot)
+        arp.on_cc(11, 40)   # back to real toe-up
+        # the glitch must NOT have locked the min at 0
+        self.assertGreaterEqual(arp._expr_min, 40)
+        arp.on_cc(11, 40)
+        self.assertAlmostEqual(arp.params.get("density"), 0.15, places=2)

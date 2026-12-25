@@ -145,6 +145,8 @@ class LiveArp:
         self._build_start_bpm = 120.0
         self._expr_min: int | None = None        # expression pedal auto-calibration
         self._expr_max: int | None = None
+        self._expr_lo: int | None = None        # pending low (debounced)
+        self._expr_hi: int | None = None        # pending high (debounced)
         self.build_bars = 4                      # bars over which the build ramps
         self._learn_scene_trigger = False
         self.scene_index = -1
@@ -456,12 +458,27 @@ class LiveArp:
         self.last_cc_value = value
         # Auto-calibrate the expression pedal: map its physical range (e.g.
         # 36..127, not 0..127) onto the full sweep so the macro uses its whole
-        # range. Otherwise the "toe-up dead zone" makes the pedal feel weak.
+        # range. Debounced: a new extreme needs a 2nd reading before it expands
+        # the range, so a stray spike from a dirty pot can't lock it.
         if cc == self.expression_cc:
-            if self._expr_min is None or value < self._expr_min:
-                self._expr_min = value
-            if self._expr_max is None or value > self._expr_max:
-                self._expr_max = value
+            if self._expr_min is None:
+                self._expr_min = self._expr_max = value
+            if value < self._expr_min:
+                if self._expr_lo is not None:
+                    self._expr_min = min(value, self._expr_lo)
+                    self._expr_lo = None
+                else:
+                    self._expr_lo = value
+            else:
+                self._expr_lo = None
+            if value > self._expr_max:
+                if self._expr_hi is not None:
+                    self._expr_max = max(value, self._expr_hi)
+                    self._expr_hi = None
+                else:
+                    self._expr_hi = value
+            else:
+                self._expr_hi = None
             if self._expr_max is not None and self._expr_min is not None \
                     and self._expr_max > self._expr_min:
                 value = int((value - self._expr_min)

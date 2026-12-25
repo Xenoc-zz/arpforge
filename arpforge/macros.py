@@ -121,9 +121,11 @@ def standard_macros() -> list[Macro]:
     """The default performance macros (the "sweetspot" set)."""
     return [
         Macro("Tension", [
+            MacroTarget("velocity", lo=0.4, hi=1.0),
+            MacroTarget("octaves", kind="choices", choices=(1, 2, 3, 4)),
+            MacroTarget("density", lo=0.15, hi=1.0),
             MacroTarget("tone_selector", kind="choices",
                         choices=("root_5", "shell", "no_fifth", "top_tones", "all")),
-            MacroTarget("density", lo=0.35, hi=1.0),
             MacroTarget("octave_spread", kind="choices",
                         choices=("linear", "root_bass", "octave_up", "expanding", "converging")),
         ]),
