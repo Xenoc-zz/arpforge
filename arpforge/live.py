@@ -143,6 +143,8 @@ class LiveArp:
         self.build_drop_cc: int | None = 64      # sustain pedal -> build/drop toggle
         self._drop_state = 0                     # 0=normal 1=build 2=drop
         self._build_start_bpm = 120.0
+        self._expr_min: int | None = None        # expression pedal auto-calibration
+        self._expr_max: int | None = None
         self.build_bars = 4                      # bars over which the build ramps
         self._learn_scene_trigger = False
         self.scene_index = -1
@@ -452,6 +454,18 @@ class LiveArp:
     def on_cc(self, cc: int, value: int) -> None:
         self.last_cc = cc
         self.last_cc_value = value
+        # Auto-calibrate the expression pedal: map its physical range (e.g.
+        # 36..127, not 0..127) onto the full sweep so the macro uses its whole
+        # range. Otherwise the "toe-up dead zone" makes the pedal feel weak.
+        if cc == self.expression_cc:
+            if self._expr_min is None or value < self._expr_min:
+                self._expr_min = value
+            if self._expr_max is None or value > self._expr_max:
+                self._expr_max = value
+            if self._expr_max is not None and self._expr_min is not None \
+                    and self._expr_max > self._expr_min:
+                value = int((value - self._expr_min)
+                            / (self._expr_max - self._expr_min) * 127)
         # The MPK261's mod wheel (CC 1) jitters when parked; never let it steal
         # an armed learn (it's already pre-mapped to "pump").
         learn_armed = (self._learn_scene_trigger or self._learn_macro is not None

@@ -213,3 +213,13 @@ class TestBuildDropPedal(unittest.TestCase):
         self.assertEqual(arp.params.get("build_target"), 240.0)
         arp.on_cc(17, 0)    # K6 min
         self.assertEqual(arp.params.get("build_target"), 60.0)
+
+    def test_expression_pedal_autocalibration(self):
+        arp = LiveArp(root=57, scale="natural_minor")
+        arp.macros.learn("Tension", 11)
+        arp.on_cc(11, 36)   # establish toe-up
+        arp.on_cc(11, 127)  # establish toe-down
+        arp.on_cc(11, 36)   # -> density should hit the sparse end
+        self.assertAlmostEqual(arp.params.get("density"), 0.35, places=2)
+        arp.on_cc(11, 127)  # -> density should hit the dense end
+        self.assertAlmostEqual(arp.params.get("density"), 1.0, places=2)
