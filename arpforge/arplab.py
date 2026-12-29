@@ -19,7 +19,7 @@ from .pattern import Pattern, Step, order_indices
 from .treatments import apply_octave_spread, parse_rhythm, rhythm_at, select_tones, trance_gate_steps
 
 SHAPES = ["up", "down", "up-down", "down-up", "random"]
-
+#TODO add chord or notes held
 
 def generate_pattern(
     held,
