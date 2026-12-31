@@ -348,6 +348,7 @@ profile_arp() {
 
 profile_rig() {
     ensure_sink
+    pkill -f "[a]rpforge.ide" 2>/dev/null   # headless rig: close any IDE engine
     local APPDIR="$HOME/kcode/kkode/arpforge"
     local PY="$APPDIR/.venv/bin/python"
     local root="${RIG_ROOT:-57}" scale="${RIG_SCALE:-natural_minor}" bpm="${RIG_BPM:-123}"
@@ -403,6 +404,7 @@ profile_rig() {
 
 profile_ide() {
     ensure_sink
+    pkill -f "[a]rpforge live" 2>/dev/null  # IDE is the engine: close any headless arp
     local APPDIR="$HOME/kcode/kkode/arpforge"
     local PY="$APPDIR/.venv/bin/python"
     local kit="${RIG_KIT:-/usr/share/yoshimi/banks/Drums/0035-Rock Drums 1.xiz}"
