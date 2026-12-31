@@ -401,6 +401,56 @@ profile_rig() {
     say "✓ rig ready — hold a chord"
 }
 
+profile_ide() {
+    ensure_sink
+    local APPDIR="$HOME/kcode/kkode/arpforge"
+    local PY="$APPDIR/.venv/bin/python"
+    local kit="${RIG_KIT:-/usr/share/yoshimi/banks/Drums/0035-Rock Drums 1.xiz}"
+    local synth="${RIG_SYNTH:-/usr/share/yoshimi/banks/Arpeggios/0003-Arpeggio3.xiz}"
+    local bass="${RIG_BASS:-/usr/share/yoshimi/banks/Bass/0006-Analogue Bass.xiz}"
+    local kitpart="${RIG_KIT_PART:-10}" style="${RIG_STYLE:-trance}" bars="${RIG_BARS:-8}" bpm="${RIG_BPM:-123}"
+
+    # 1. Yoshimi — lead + bass + drums
+    local bin
+    bin=$(find_bin yoshimi)
+    if [ -z "$bin" ]; then warn "Yoshimi not installed"; return 1; fi
+    if ! pgrep -x yoshimi >/dev/null 2>&1; then
+        FLTK_BACKEND=x11 nohup "$bin" -a -L "$synth@1" -L "$bass@2" -L "$kit@$kitpart" > /tmp/yoshimi.log 2>&1 &
+        sleep 2; say "  ✓ Yoshimi (lead p1, bass p2, kit p$kitpart)"
+    else
+        say "Yoshimi already running"
+    fi
+
+    # 2. Drum brain — looping groove
+    if ! pgrep -f "drum_brain.py" >/dev/null 2>&1; then
+        ( cd "$APPDIR" && nohup "$PY" drum_brain.py generate --style "$style" --bars "$bars" --port DrumBrain --bpm "$bpm" --loop > /tmp/drum-brain.log 2>&1 & )
+        sleep 1; say "  ✓ Drum brain ($style)"
+    else
+        say "Drum brain already running"
+    fi
+
+    # 3. ArpIDE — the GUI engine. --sound auto-opens MIDI out + in and wires
+    #    MPK -> arp -> yoshimi, so the window IS the arpeggiator.
+    if ! pgrep -f "arpforge.ide" >/dev/null 2>&1; then
+        ( cd "$APPDIR" && nohup "$PY" -m arpforge.ide --sound > /tmp/arp-ide.log 2>&1 & )
+        sleep 3; say "  ✓ ArpIDE (engine, sound on)"
+    else
+        say "ArpIDE already running"
+    fi
+
+    # 4. Wire the rest: drums -> yoshimi, arp -> drum clock. (The IDE already
+    #    did MPK -> arp and arp -> yoshimi via --sound.)
+    drop_direct yoshimi || true
+    local arpout drums drumin yosh
+    arpout=$(wait_port -o "Arpinator" 10)
+    drums=$(wait_port -o "DrumBrain" 10)
+    drumin=$(wait_port -i "DrumBrain In" 10)
+    yosh=$(wait_port -i "yoshimi" 10)
+    connect_port "$drums" "$yosh" "DrumBrain → Yoshimi (drum kit)"
+    connect_port "$arpout" "$drumin" "Arpinator → DrumBrain (MIDI clock)"
+    say "✓ IDE rig ready — the ArpIDE window is your engine"
+}
+
 SONGS_DIR="${SONGS_DIR:-$HOME/.config/arpforge/songs}"
 
 cmd_song() {
@@ -509,7 +559,7 @@ if [ ${#args[@]} -gt 0 ]; then
         song)
             cmd_song "${args[1]:-}" "${args[2]:-}"; exit $?
             ;;
-        jam|ardour|lmms|carla|helm|surge|yoshimi|synthv1|dexed|amsynth|helm-arp|surge-arp|arp|rig) profile="${args[0]}" ;;
+        jam|ardour|lmms|carla|helm|surge|yoshimi|synthv1|dexed|amsynth|helm-arp|surge-arp|arp|rig|ide) profile="${args[0]}" ;;
         *) warn "unknown profile/command: ${args[0]}"; usage; exit 1 ;;
     esac
 fi

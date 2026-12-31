@@ -881,12 +881,19 @@ def main(argv=None) -> int:
             shot_path = "arpide.png"
             del args[i:i + 1]
 
+    sound = "--sound" in args
+
     app = QApplication(args)
     apply_theme(app)
     arp = LiveArp(root=57, scale="natural_minor", bpm=120)
     arp.load_state()          # resume exactly where we left off (autosave)
     win = MainWindow(arp)
     win.show()
+
+    if sound:
+        # IDE is the engine: auto-open MIDI out + in and wire MPK -> arp -> synth
+        win.sound_btn.setChecked(True)
+        win.midi_in_btn.setChecked(True)
 
     if "--seconds" in args:
         i = args.index("--seconds")
