@@ -16,6 +16,12 @@ from PySide6.QtWidgets import (
 )
 
 from ..progression import PRESETS, get
+from .primitives import CollapsibleSection, Knob
+
+# The 5 "performance" macros get knob treatment; the other 3 hide behind
+# a "More" disclosure (per the redesign's macro-first inspector).
+CORE_MACROS = ["Tension", "Density", "Brightness", "Complexity", "Motion"]
+SECONDARY_MACROS = ["Groove", "Rhythm", "Widen"]
 
 
 class ControllerPanel(QWidget):
@@ -38,9 +44,10 @@ class ControllerPanel(QWidget):
         v.addWidget(title)
 
         v.addWidget(self._section("MACROS"))
-        for m in self.arp.macros.macros.values():
-            v.addLayout(self._range_row(m.name, 0.0, 1.0, is_macro=True,
-                                        value=m.value, fmt="{:.2f}"))
+        v.addWidget(self._macro_row(CORE_MACROS))
+        more = CollapsibleSection("More (3)")
+        more.addWidget(self._macro_row(SECONDARY_MACROS))
+        v.addWidget(more)
 
         v.addWidget(self._section("HOLD"))
         v.addLayout(self._choice_row("hold_mode",
@@ -94,6 +101,46 @@ class ControllerPanel(QWidget):
             value_label=val, learn_btn=learn, name_label=name_lbl, lo=lo, hi=hi,
         ))
         return h
+
+    def _macro_knob(self, name: str) -> QWidget:
+        """A macro rendered as a Knob with a learn button underneath."""
+        box = QWidget()
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(2, 2, 2, 2)
+        lay.setSpacing(1)
+        m = self.arp.macros.macros[name]
+        knob = Knob(name)
+        knob.set_value(m.value)
+        learn = QPushButton("🔗")
+        learn.setFixedHeight(16)
+        learn.setToolTip(f"Learn a MIDI CC for '{name}'")
+
+        def changed(v):
+            self.arp.macros.set(name, v)
+
+        def arm():
+            self.arp.learn_macro(name)
+            learn.setText("⏳")
+
+        knob.valueChanged.connect(changed)
+        learn.clicked.connect(arm)
+        lay.addWidget(knob)
+        lay.addWidget(learn)
+        self._controls.append(dict(
+            name=name, kind="knob", is_macro=True, target=name, widget=knob,
+            value_label=None, learn_btn=learn, name_label=None, lo=0.0, hi=1.0,
+        ))
+        return box
+
+    def _macro_row(self, names) -> QWidget:
+        row = QWidget()
+        hl = QHBoxLayout(row)
+        hl.setContentsMargins(0, 0, 0, 0)
+        hl.setSpacing(0)
+        for name in names:
+            hl.addWidget(self._macro_knob(name))
+        hl.addStretch(1)
+        return row
 
     def _choice_row(self, name, choices):
         h = QHBoxLayout()
@@ -236,6 +283,8 @@ class ControllerPanel(QWidget):
                     w.blockSignals(True)
                     w.setCurrentIndex(idx)
                     w.blockSignals(False)
+            elif c["kind"] == "knob":
+                w.set_value(self.arp.macros.macros[c["target"]].value)
             elif c["kind"] == "toggle":
                 state = (self.arp.params.get(c["target"])
                          if c["target"] == "anchor_on"
