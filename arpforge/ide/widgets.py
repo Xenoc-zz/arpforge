@@ -1,32 +1,41 @@
 """Custom widgets for the ArpIDE (on-screen piano and note grid).
 
-The note grid is built from plain QLabel cells and a moving playhead — no
-custom QPainter — to avoid a PySide6 "none_dealloc" refcount bug that crashes
-on the Wayland paint path under frequent repaints. The piano still paints with
-QPainter (integer QRect + fillRect/drawRect only), but it repaints rarely
-(only on click) and is unaffected.
+The note grid is a fixed-lane piano-roll. Static content (pitch lanes, beat
+ruler, note blocks) is painted with QPainter only when the pattern changes or
+on resize; the per-tick playhead is a plain QLabel moved with ``setGeometry``,
+so the parent does *not* repaint every tick (this keeps clear of the PySide6
+"none_dealloc" Wayland repaint crash — we stay on 6.8.3 and xcb anyway).
+
+The on-screen piano still paints with QPainter, but only on click.
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QRect, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QPainter, QPen
+from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QLabel, QWidget
 
 from ..pattern import Step
+from .theme import COLORS, LANE_COLORS
 
 WHITE_PCS = {0, 2, 4, 5, 7, 9, 11}
 
-# RGB colors (created lazily per-paint)
-_WHITE_HELD = (76, 158, 255)
-_WHITE_NORMAL = (240, 240, 240)
-_BLACK_HELD = (0, 102, 204)
-_BLACK_NORMAL = (26, 26, 26)
-_KEY_BORDER = (51, 51, 51)
+# ---- token-derived colours (resolved once at import) --------------------
+_ACCENT = COLORS["accent"]
+_ANCHOR = COLORS["anchor"]
+_MOVEMENT = COLORS["movement"]
+_TEXT = COLORS["text"]
+_TEXT_MUTED = COLORS["text_muted"]
+_BORDER = COLORS["border"]
+_LANE_WHITE = LANE_COLORS["lane_white"]
+_LANE_BLACK = LANE_COLORS["lane_black"]
+_REST = LANE_COLORS["rest"]
 
-# Note-grid cell colors (hex, for QLabel stylesheets)
-_COLOR_EMPTY = "#2c333d"
-_COLOR_ANCHOR = "#3b82f6"
-_COLOR_MOVEMENT = "#f97316"
+# Piano key colours (role tokens per docs/ui-review: held = anchor blue).
+_PIANO_WHITE_HELD = COLORS["anchor"]
+_PIANO_WHITE_NORMAL = "#E6E6E6"
+_PIANO_BLACK_HELD = "#1D4ED8"
+_PIANO_BLACK_NORMAL = "#101318"
+_KEY_BORDER = "#2B313B"
 
 
 class Piano(QWidget):
@@ -60,20 +69,20 @@ class Piano(QWidget):
         for n in self._note_range():
             if n % 12 in WHITE_PCS:
                 i = index[n]
-                white_rects.append((n, QRect(i * ww, 0, ww, h)))
+                white_rects.append((n, QRectF(i * ww, 0, ww, h)))
             else:
                 i = index[n - 1]
                 x = (i + 1) * ww - bw // 2
-                black_rects.append((n, QRect(x, 0, bw, bh)))
+                black_rects.append((n, QRectF(x, 0, bw, bh)))
         return white_rects, black_rects
 
     def _note_at(self, pos):
         white_rects, black_rects = self._layout()
         for n, r in black_rects:
-            if r.contains(int(pos.x()), int(pos.y())):
+            if r.contains(pos.x(), pos.y()):
                 return n
         for n, r in white_rects:
-            if r.contains(int(pos.x()), int(pos.y())):
+            if r.contains(pos.x(), pos.y()):
                 return n
         return None
 
@@ -91,11 +100,11 @@ class Piano(QWidget):
 
     def paintEvent(self, event):
         p = QPainter(self)
-        white_held = QBrush(QColor(*_WHITE_HELD))
-        white_norm = QBrush(QColor(*_WHITE_NORMAL))
-        black_held = QBrush(QColor(*_BLACK_HELD))
-        black_norm = QBrush(QColor(*_BLACK_NORMAL))
-        border = QPen(QColor(*_KEY_BORDER))
+        white_held = QColor(_PIANO_WHITE_HELD)
+        white_norm = QColor(_PIANO_WHITE_NORMAL)
+        black_held = QColor(_PIANO_BLACK_HELD)
+        black_norm = QColor(_PIANO_BLACK_NORMAL)
+        border = QPen(QColor(_KEY_BORDER))
 
         white_rects, black_rects = self._layout()
         for n, r in white_rects:
@@ -111,51 +120,57 @@ class Piano(QWidget):
 
 
 class NoteGrid(QWidget):
-    """The Anchor+Movement note display + drag-to-edit step editor.
+    """Fixed-lane piano-roll editor for the Anchor+Movement pattern.
 
-    Blue = Anchor, orange = Movement, dark tick = empty. Bar height follows
-    pitch; the active step is outlined in white. Click a cell to add/change a
-    note, right-click to delete, drag to paint.
+    * Y axis — fixed pitch lanes C2..C7 (36..96) with black-key shading and
+      C-note labels. No min/max normalisation, so notes never jump when the
+      pattern regenerates.
+    * X axis — step columns grouped into beats, with a bar/beat ruler and
+      subtle per-bar shading.
+    * Notes — role = colour + marker shape (square anchor / round movement),
+      gate = block width, velocity = opacity, rest = muted tick.
+    * Playhead — teal column wash + left edge line (child QLabel, per tick).
 
-    Rendered with plain QLabel cells (no QPainter) for Wayland safety.
+    Editing contract is unchanged from the previous grid: ``stepEdited(index,
+    Step|None)``; left-click cycles rest→anchor→movement→delete, right-click
+    deletes, drag paints anchors.
     """
 
     stepEdited = Signal(int, object)  # (index, Step or None)
+
+    PITCH_LO = 36   # C2
+    PITCH_HI = 96   # C7
+
+    _RULER_H = 18
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._steps: list = []
         self._active = 0
-        self._bars: list[QLabel] = []
         self._playhead = QLabel(self)
         self._playhead.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._playhead.setStyleSheet(
-            "border: 2px solid #ffffff; background-color: transparent;")
-        self.setStyleSheet("background-color: #15171c;")
-        self.setMinimumHeight(70)
+            f"background-color: rgba(0, 209, 178, 0.16);"
+            f"border-left: 2px solid {_ACCENT};")
+        self._playhead.hide()
+        self.setMinimumHeight(180)
 
+    # ------------------------------------------------------------------ API
     def set_pattern(self, steps) -> None:
-        """Set the step content (rebuilds cells; call when the pattern changes)."""
+        """Set the step content (call when the pattern changes)."""
         self._steps = list(steps)
-        n = len(self._steps)
-        if len(self._bars) != n:
-            for lbl in self._bars:
-                lbl.setParent(None)
-                lbl.deleteLater()
-            self._bars = []
-            for _ in range(n):
-                lbl = QLabel(self)
-                lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-                lbl.show()   # parent already visible -> must show explicitly
-                self._bars.append(lbl)
-        self._layout_bars()
-        self._playhead.raise_()   # keep playhead on top (once, not every tick)
         self._move_playhead()
+        self.update()
 
     def set_active(self, idx: int) -> None:
         """Move the playhead (cheap; call every tick)."""
         self._active = idx
         self._move_playhead()
+
+    # -------------------------------------------------------------- playhead
+    def _column_width(self) -> float:
+        n = len(self._steps)
+        return self.width() / n if n else 0.0
 
     def _move_playhead(self) -> None:
         n = len(self._steps)
@@ -163,66 +178,120 @@ class NoteGrid(QWidget):
             if self._playhead.isVisible():
                 self._playhead.hide()
             return
-        if not self._playhead.isVisible():
-            self._playhead.show()
-        cw = self.width() // n
+        self._playhead.show()
+        cw = self._column_width()
         idx = self._active % n
-        self._playhead.setGeometry(idx * cw, 0, cw, self.height())
+        self._playhead.setGeometry(
+            int(idx * cw), self._RULER_H,
+            max(1, int(cw)), max(1, self.height() - self._RULER_H))
+        self._playhead.raise_()
 
-    @staticmethod
-    def _velocity_color(base_hex: str, velocity: float) -> str:
-        """Dim a base color toward dark by velocity (0 = dim, 1 = full bright)."""
-        v = max(0.0, min(1.0, velocity))
-        base = base_hex.lstrip("#")
-        r, g, b = int(base[0:2], 16), int(base[2:4], 16), int(base[4:6], 16)
-        dr, dg, db = 18, 22, 28  # dark floor (keeps a hint of colour)
-        r = int(dr + (r - dr) * v)
-        g = int(dg + (g - dg) * v)
-        b = int(db + (b - db) * v)
-        return f"#{r:02x}{g:02x}{b:02x}"
+    # -------------------------------------------------------------- painting
+    def _lane_height(self) -> float:
+        span = self.PITCH_HI - self.PITCH_LO + 1
+        return (self.height() - self._RULER_H) / span
 
-    def _layout_bars(self) -> None:
+    def _pitch_y(self, pitch: int) -> float:
+        """Top edge of a pitch lane (pitch LO is at the bottom)."""
+        lane = max(0, min(self.PITCH_HI - self.PITCH_LO, pitch - self.PITCH_LO))
+        return self._RULER_H + (self.PITCH_HI - self.PITCH_LO - lane) * self._lane_height()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         n = len(self._steps)
         if n == 0:
+            p.end()
             return
-        cw = self.width() // n
-        pad = 3
-        h = self.height()
-        notes = [s.pitch for s in self._steps if not s.rest]
-        lo = min(notes) if notes else 0
-        span = max(1, max(notes) - lo) if notes else 1
-        for i, (s, lbl) in enumerate(zip(self._steps, self._bars)):
-            x = i * cw + pad
-            w = max(1, cw - 2 * pad)
-            if s.rest:
-                lbl.setGeometry(x, h // 2 - 2, w, 4)
-                lbl.setStyleSheet(f"background-color: {_COLOR_EMPTY}; border-radius: 2px;")
-            else:
-                frac = 0.25 + 0.75 * ((s.pitch - lo) / span)
-                bar_h = max(1, int(frac * (h - 16)))
-                y = h - bar_h - pad
-                base = _COLOR_ANCHOR if s.role == "anchor" else _COLOR_MOVEMENT
-                color = self._velocity_color(base, s.velocity)
-                lbl.setGeometry(x, y, w, bar_h)
-                lbl.setStyleSheet(f"background-color: {color}; border-radius: 2px;")
 
+        w, h = self.width(), self.height()
+        cw = self._column_width()
+        lh = self._lane_height()
+
+        # --- pitch lanes: black-key shading + C labels -------------------
+        lane_white = QColor(_LANE_WHITE)
+        lane_black = QColor(_LANE_BLACK)
+        for pitch in range(self.PITCH_LO, self.PITCH_HI + 1):
+            y = self._pitch_y(pitch)
+            p.fillRect(QRectF(0, y, w, lh + 0.5),
+                       lane_black if (pitch % 12) not in WHITE_PCS else lane_white)
+            if pitch % 12 == 0:  # label each C
+                p.setPen(QPen(QColor(_TEXT_MUTED)))
+                f = QFont()
+                f.setPixelSize(9)
+                p.setFont(f)
+                octave = pitch // 12 - 1
+                p.drawText(QRectF(2, y - lh * 0.5, 20, lh),
+                           Qt.AlignLeft | Qt.AlignVCenter, f"C{octave}")
+
+        # --- per-bar shading ----------------------------------------------
+        bar_fill = QColor(255, 255, 255, 10)
+        for b in range(0, n, 16):
+            p.fillRect(QRectF(b * cw, self._RULER_H, 16 * cw, h - self._RULER_H),
+                       bar_fill)
+
+        # --- beat ruler ----------------------------------------------------
+        p.setPen(QPen(QColor(_BORDER)))
+        p.drawLine(0, self._RULER_H, w, self._RULER_H)
+        p.setPen(QPen(QColor(_TEXT_MUTED)))
+        f = QFont()
+        f.setPixelSize(9)
+        p.setFont(f)
+        steps_per_beat = 4
+        for b in range(0, n, steps_per_beat):
+            x = b * cw
+            if b % 16 == 0:  # bar line
+                p.setPen(QPen(QColor(_BORDER)))
+                p.drawLine(int(x), self._RULER_H, int(x), h)
+                p.setPen(QPen(QColor(_TEXT_MUTED)))
+            else:
+                p.setPen(QPen(QColor(_TEXT_MUTED)))
+                p.drawLine(int(x), self._RULER_H, int(x), self._RULER_H + 4)
+            p.drawText(QRectF(x + 3, 0, 14, self._RULER_H),
+                       Qt.AlignLeft | Qt.AlignVCenter, str(b // steps_per_beat + 1))
+
+        # --- notes ---------------------------------------------------------
+        p.setPen(Qt.PenStyle.NoPen)
+        for i, s in enumerate(self._steps):
+            x = i * cw
+            if s.rest:
+                # muted tick centred on the lane's vertical middle
+                y = self._pitch_y(48) if s.pitch <= 0 else self._pitch_y(s.pitch)
+                p.setBrush(QColor(_REST))
+                p.drawRect(QRectF(x + cw * 0.3, y + lh * 0.5 - 1, cw * 0.4, 2))
+                continue
+            pitch = max(self.PITCH_LO, min(self.PITCH_HI, int(s.pitch)))
+            y = self._pitch_y(pitch)
+            bw = max(2.0, s.gate * cw * 0.85)
+            bx = x + (cw - bw) / 2
+            bh = lh * 0.85
+            by = y + lh * 0.075
+            colour = QColor(_ANCHOR if s.role == "anchor" else _MOVEMENT)
+            colour.setAlphaF(max(0.15, min(1.0, float(s.velocity))))
+            p.setBrush(colour)
+            rect = QRectF(bx, by, bw, bh)
+            if s.role == "anchor":
+                p.drawRect(rect)          # square
+            else:
+                p.drawEllipse(rect)       # round
+        p.end()
+
+    # --------------------------------------------------------------- input
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self._layout_bars()
         self._move_playhead()
+        self.update()
 
     def _cell_at(self, pos) -> int | None:
         n = len(self._steps)
         if n == 0:
             return None
-        cw = self.width() / n
-        idx = int(pos.x() // cw)
+        idx = int(pos.x() // self._column_width())
         return idx if 0 <= idx < n else None
 
     def _pitch_at(self, y: float) -> int:
-        h = max(1, self.height())
-        frac = 1.0 - (y / h)          # 0 = bottom, 1 = top
-        return int(round(48 + frac * 36))   # C3..C6 (48..84)
+        pitch = self.PITCH_HI - int((y - self._RULER_H) / self._lane_height())
+        return max(self.PITCH_LO, min(self.PITCH_HI, pitch))
 
     def mousePressEvent(self, event):
         idx = self._cell_at(event.position())
