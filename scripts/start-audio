@@ -580,4 +580,5 @@ case "$profile" in
     surge-arp) profile_surge_arp ;;
     arp)       profile_arp "${args[1]:-}" ;;
     rig)       profile_rig ;;
+    ide)       profile_ide ;;
 esac
