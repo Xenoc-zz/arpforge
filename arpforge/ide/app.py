@@ -19,6 +19,7 @@ from ..treatments import RHYTHM_PRESETS
 from ..ccnames import cc_name
 from .controller import ControllerPanel
 from .widgets import NoteGrid, Piano
+from .theme import apply_theme
 
 
 # Synths Arpinator can route its MIDI out to, switchable from the toolbar.
@@ -35,34 +36,8 @@ class MainWindow(QMainWindow):
 
         self.setWindowTitle("Arpinator — ArpIDE")
         self.resize(1040, 700)
-        self.setStyleSheet(
-            "QMainWindow, QDockWidget, QWidget { background: #1b1e24; color: #e6e6e6; }"
-            "QLabel { color: #e6e6e6; }"
-            "QGroupBox { border: 1px solid #3a3f48; margin-top: 10px; "
-            "padding-top: 8px; font-weight: bold; }"
-            "QGroupBox::title { subcontrol-origin: margin; left: 8px; }"
-            "QComboBox, QSpinBox { background: #2a2f38; color: #e6e6e6; "
-            "border: 1px solid #3a3f48; padding: 3px; }"
-            "QSlider::handle:horizontal { background: #00d1b2; width: 14px; "
-            "margin: -4px 0; border-radius: 7px; }"
-            "QSlider::groove:horizontal { background: #2a2f38; height: 6px; "
-            "border-radius: 3px; }"
-            "QToolBar { background: #23272e; border: none; }"
-            "QPushButton { background: #2a2f38; border: 1px solid #3a3f48; "
-            "padding: 4px 10px; border-radius: 4px; }"
-            "QPushButton:hover { background: #343a45; }"
-            "QPushButton:checked { background: #00d1b2; color: #0e1319; "
-            "font-weight: bold; border-color: #00d1b2; }"
-            "QScrollArea { border: none; background: transparent; }"
-            "QScrollBar:vertical { background: #23272e; width: 14px; margin: 0; }"
-            "QScrollBar::handle:vertical { background: #4a5261; min-height: 30px; "
-            "border-radius: 7px; }"
-            "QScrollBar::handle:vertical:hover { background: #5a6475; }"
-            "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { "
-            "height: 0; }"
-            "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { "
-            "background: none; }"
-        )
+        # Global theme lives in theme.py and is applied in main() via
+        # apply_theme(app); no inline stylesheet here (see docs/ui-review).
 
         self.now_label = QLabel("—")
         self.now_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
@@ -888,6 +863,7 @@ def main(argv=None) -> int:
             del args[i:i + 1]
 
     app = QApplication(args)
+    apply_theme(app)
     arp = LiveArp(root=57, scale="natural_minor", bpm=120)
     arp.load_state()          # resume exactly where we left off (autosave)
     win = MainWindow(arp)
