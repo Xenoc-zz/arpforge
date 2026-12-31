@@ -192,15 +192,15 @@ class MainWindow(QMainWindow):
         split.addWidget(inspector, 1)
 
         cl.addLayout(split, 1)
+        cl.addWidget(self._build_scenes())
         self.tabs.addTab(compose, "✏️ Compose")
 
-        # Live: scenes + the performance surface
-        live = QWidget()
-        ll = QVBoxLayout(live)
-        ll.setContentsMargins(0, 4, 0, 0)
-        ll.addWidget(self._build_scenes())
-        ll.addWidget(self._scroll(self.controller), 1)
-        self.tabs.addTab(live, "🎛️ Live")
+        # Perform: the performance surface (macros + hold + progression)
+        perform = QWidget()
+        pl = QVBoxLayout(perform)
+        pl.setContentsMargins(0, 4, 0, 0)
+        pl.addWidget(self._scroll(self.controller), 1)
+        self.tabs.addTab(perform, "🎛️ Perform")
 
         # Setup: rig wiring + MIDI-learn guide
         setup = QWidget()
