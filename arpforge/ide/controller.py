@@ -44,10 +44,8 @@ class ControllerPanel(QWidget):
         v.addWidget(title)
 
         v.addWidget(self._section("MACROS"))
-        v.addWidget(self._macro_row(CORE_MACROS))
-        more = CollapsibleSection("More (3)")
-        more.addWidget(self._macro_row(SECONDARY_MACROS))
-        v.addWidget(more)
+        self.macro_panel = MacroKnobPanel(self.arp)
+        v.addWidget(self.macro_panel)
 
         v.addWidget(self._section("HOLD"))
         v.addLayout(self._choice_row("hold_mode",
@@ -101,46 +99,6 @@ class ControllerPanel(QWidget):
             value_label=val, learn_btn=learn, name_label=name_lbl, lo=lo, hi=hi,
         ))
         return h
-
-    def _macro_knob(self, name: str) -> QWidget:
-        """A macro rendered as a Knob with a learn button underneath."""
-        box = QWidget()
-        lay = QVBoxLayout(box)
-        lay.setContentsMargins(2, 2, 2, 2)
-        lay.setSpacing(1)
-        m = self.arp.macros.macros[name]
-        knob = Knob(name)
-        knob.set_value(m.value)
-        learn = QPushButton("🔗")
-        learn.setFixedHeight(16)
-        learn.setToolTip(f"Learn a MIDI CC for '{name}'")
-
-        def changed(v):
-            self.arp.macros.set(name, v)
-
-        def arm():
-            self.arp.learn_macro(name)
-            learn.setText("⏳")
-
-        knob.valueChanged.connect(changed)
-        learn.clicked.connect(arm)
-        lay.addWidget(knob)
-        lay.addWidget(learn)
-        self._controls.append(dict(
-            name=name, kind="knob", is_macro=True, target=name, widget=knob,
-            value_label=None, learn_btn=learn, name_label=None, lo=0.0, hi=1.0,
-        ))
-        return box
-
-    def _macro_row(self, names) -> QWidget:
-        row = QWidget()
-        hl = QHBoxLayout(row)
-        hl.setContentsMargins(0, 0, 0, 0)
-        hl.setSpacing(0)
-        for name in names:
-            hl.addWidget(self._macro_knob(name))
-        hl.addStretch(1)
-        return row
 
     def _choice_row(self, name, choices):
         h = QHBoxLayout()
@@ -260,6 +218,7 @@ class ControllerPanel(QWidget):
 
     # --- live updates ------------------------------------------------------
     def sync(self) -> None:
+        self.macro_panel.sync()
         for c in self._controls:
             cc = self._bound_cc(c)
             if c["learn_btn"] is not None:
@@ -295,6 +254,72 @@ class ControllerPanel(QWidget):
 
     def on_cc(self, cc: int) -> None:
         """Flash any control bound to the just-received CC."""
+        self.macro_panel.on_cc(cc)
         for c in self._controls:
             if self._bound_cc(c) == cc and c["name_label"] is not None:
                 self._flash(c["name_label"])
+
+
+class MacroKnobPanel(QWidget):
+    """5 core macro knobs + a 'More (3)' disclosure of the 3 secondary macros.
+
+    Self-contained: owns its knobs + learn buttons and exposes sync()/on_cc()
+    so it can live in the Compose inspector or the Live controller panel.
+    """
+
+    def __init__(self, arp, parent=None):
+        super().__init__(parent)
+        self.arp = arp
+        self._knobs: dict = {}
+        self._learn_btns: dict = {}
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(2)
+        v.addWidget(self._row(CORE_MACROS))
+        more = CollapsibleSection("More (3)")
+        more.addWidget(self._row(SECONDARY_MACROS))
+        v.addWidget(more)
+
+    def _row(self, names) -> QWidget:
+        row = QWidget()
+        hl = QHBoxLayout(row)
+        hl.setContentsMargins(0, 0, 0, 0)
+        hl.setSpacing(0)
+        for name in names:
+            hl.addWidget(self._knob_box(name))
+        hl.addStretch(1)
+        return row
+
+    def _knob_box(self, name) -> QWidget:
+        box = QWidget()
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(2, 2, 2, 2)
+        lay.setSpacing(1)
+        knob = Knob(name)
+        knob.set_value(self.arp.macros.macros[name].value)
+        learn = QPushButton("🔗")
+        learn.setFixedHeight(16)
+        learn.setToolTip(f"Learn a MIDI CC for '{name}'")
+        knob.valueChanged.connect(lambda v, n=name: self.arp.macros.set(n, v))
+        learn.clicked.connect(lambda _=False, n=name: self._arm(n, learn))
+        lay.addWidget(knob)
+        lay.addWidget(learn)
+        self._knobs[name] = knob
+        self._learn_btns[name] = learn
+        return box
+
+    def _arm(self, name, learn_btn) -> None:
+        self.arp.learn_macro(name)
+        learn_btn.setText("⏳")
+
+    def sync(self) -> None:
+        for name, knob in self._knobs.items():
+            knob.set_value(self.arp.macros.macros[name].value)
+            cc = self.arp.macros.macros[name].cc
+            self._learn_btns[name].setText(f"CC{cc}" if cc is not None else "🔗")
+
+    def on_cc(self, cc: int) -> None:
+        for name, btn in self._learn_btns.items():
+            if self.arp.macros.macros[name].cc == cc:
+                btn.setStyleSheet("color: #00d1b2;")
+                QTimer.singleShot(400, lambda b=btn: b.setStyleSheet(""))

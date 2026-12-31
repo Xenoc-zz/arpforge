@@ -17,7 +17,7 @@ from ..progression import PRESETS, get
 from ..theory import note_name
 from ..treatments import RHYTHM_PRESETS
 from ..ccnames import cc_name
-from .controller import ControllerPanel
+from .controller import ControllerPanel, MacroKnobPanel
 from .widgets import NoteGrid, Piano
 from .theme import apply_theme
 
@@ -165,12 +165,33 @@ class MainWindow(QMainWindow):
         cl.setContentsMargins(0, 4, 0, 0)
         cl.setSpacing(4)
         cl.addLayout(self._build_edit_row())
-        cl.addWidget(self._scroll(self.params_panel), 3)
-        grid_row = QHBoxLayout()
-        grid_row.setSpacing(6)
-        grid_row.addWidget(self.piano, 3)
-        grid_row.addWidget(self.note_grid, 2)
-        cl.addLayout(grid_row, 1)
+
+        split = QHBoxLayout()
+        split.setSpacing(8)
+
+        # left: pattern-first canvas (grid dominant, piano docked under it)
+        canvas = QWidget()
+        canv = QVBoxLayout(canvas)
+        canv.setContentsMargins(0, 0, 0, 0)
+        canv.setSpacing(4)
+        canv.addWidget(self.note_grid, 4)
+        canv.addWidget(self.piano, 1)
+        split.addWidget(canvas, 3)
+
+        # right: inspector (macros + fine parameters)
+        inspector = QWidget()
+        insp = QVBoxLayout(inspector)
+        insp.setContentsMargins(6, 0, 0, 0)
+        insp.setSpacing(4)
+        mac_lbl = QLabel("MACROS")
+        mac_lbl.setStyleSheet("color: #00d1b2; font-weight: bold; font-size: 13px; padding: 2px;")
+        insp.addWidget(mac_lbl)
+        self.macro_knobs = MacroKnobPanel(self.arp)
+        insp.addWidget(self.macro_knobs)
+        insp.addWidget(self._scroll(self.params_panel), 1)
+        split.addWidget(inspector, 1)
+
+        cl.addLayout(split, 1)
         self.tabs.addTab(compose, "✏️ Compose")
 
         # Live: scenes + the performance surface
@@ -801,6 +822,7 @@ class MainWindow(QMainWindow):
         if cc is not None and cc != self._last_cc:
             self._last_cc = cc
             self.controller.on_cc(cc)
+            self.macro_knobs.on_cc(cc)
         ccv = self.arp.last_cc_value
         if (cc, ccv) != self._last_cc_pair:
             self._last_cc_pair = (cc, ccv)
@@ -828,6 +850,7 @@ class MainWindow(QMainWindow):
             self.held_label.setText("Held: " + (held or "(none)"))
 
         self.controller.sync()
+        self.macro_knobs.sync()
 
         # reflect the arp's held notes on the on-screen piano (hardware keys show)
         if self.piano.held != self.arp.held:
