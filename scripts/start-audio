@@ -440,14 +440,15 @@ profile_ide() {
         say "ArpIDE already running"
     fi
 
-    # 4. Wire the rest: drums -> yoshimi, arp -> drum clock. (The IDE already
-    #    did MPK -> arp and arp -> yoshimi via --sound.)
-    drop_direct yoshimi || true
+    # 4. Wire: arp -> yoshimi, drums -> yoshimi, arp -> drum clock.
+    #    (The IDE already did MPK -> arp via --sound; add the rest explicitly.
+    #    No drop_direct here — it would tear down the arp->yoshimi link.)
     local arpout drums drumin yosh
     arpout=$(wait_port -o "Arpinator" 10)
     drums=$(wait_port -o "DrumBrain" 10)
     drumin=$(wait_port -i "DrumBrain In" 10)
     yosh=$(wait_port -i "yoshimi" 10)
+    connect_port "$arpout" "$yosh" "Arpinator → Yoshimi (lead/bass)"
     connect_port "$drums" "$yosh" "DrumBrain → Yoshimi (drum kit)"
     connect_port "$arpout" "$drumin" "Arpinator → DrumBrain (MIDI clock)"
     say "✓ IDE rig ready — the ArpIDE window is your engine"

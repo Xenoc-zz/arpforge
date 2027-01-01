@@ -891,7 +891,9 @@ def main(argv=None) -> int:
     win.show()
 
     if sound:
-        # IDE is the engine: auto-open MIDI out + in and wire MPK -> arp -> synth
+        # IDE is the engine: auto-start the arp + open MIDI out/in, wiring
+        # MPK -> arp -> synth so it plays the moment the window opens.
+        win.play_btn.setChecked(True)
         win.sound_btn.setChecked(True)
         win.midi_in_btn.setChecked(True)
 
