@@ -271,3 +271,50 @@ def disconnect_alsa_every(source_substr: str, target_substr: str) -> int:
             if res.returncode == 0:
                 made += 1
     return made
+
+
+def wire_ide() -> int:
+    """Wire the full IDE rig, idempotently.
+
+    Links: MPK261 (all ports) -> Arpinator In, Arpinator -> yoshimi,
+    DrumBrain -> yoshimi, Arpinator -> DrumBrain In (clock). Uses exact port
+    names so "Arpinator" (out) never collides with "Arpinator In". Returns the
+    number of links made (or kept).
+    """
+    ports = _alsa_ports()
+
+    def port_endswith(needle: str, *, hint: str | None = None) -> str | None:
+        """First port whose full name ends with ``needle`` (optionally filtered
+        by a client-name hint)."""
+        for client, port, name in ports:
+            if not name.rstrip().lower().endswith(needle.lower()):
+                continue
+            if hint and hint.lower() not in name.lower():
+                continue
+            return f"{client}:{port}"
+        return None
+
+    arpin = port_endswith("Arpinator In")
+    arpout = port_endswith("Arpinator")
+    drums = port_endswith("DrumBrain")
+    drumin = port_endswith("DrumBrain In")
+    yosh = next((f"{c}:{p}" for c, p, n in ports
+                 if "yoshimi" in n.lower() and "input" in n.lower()), None)
+
+    made = 0
+
+    def link(src: str | None, dst: str | None) -> bool:
+        if not src or not dst:
+            return False
+        return subprocess.run(["aconnect", src, dst],
+                              capture_output=True).returncode == 0
+
+    # every MPK port -> arp in
+    for client, port, name in ports:
+        if "mpk261" in name.lower() and arpin:
+            if link(f"{client}:{port}", arpin):
+                made += 1
+    for src, dst in ((arpout, yosh), (drums, yosh), (arpout, drumin)):
+        if link(src, dst):
+            made += 1
+    return made
