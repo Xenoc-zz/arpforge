@@ -517,28 +517,27 @@ class MainWindow(QMainWindow):
 
     def _toggle_midi_in(self, on: bool) -> None:
         if on:
-            from ..midi import MidiIn, connect_alsa, disconnect_alsa_all
+            from ..midi import MidiIn, connect_alsa_all, disconnect_alsa_every
             import time
             try:
                 self._midi_in = MidiIn("Arpinator In", virtual=True)
                 self.arp.midi_in = self._midi_in
                 self.statusBar().showMessage("MIDI in 'Arpinator In' open")
-                src = dst = None
-                for _ in range(30):  # retry ~3s for the port to appear
-                    try:
-                        src, dst = connect_alsa("MPK261 Port A", "Arpinator In")
+                made = 0
+                for _ in range(30):  # retry ~3s for the ports to appear
+                    made = connect_alsa_all("MPK261", "Arpinator In")
+                    if made:
                         break
-                    except Exception:  # noqa: BLE001
-                        time.sleep(0.1)
-                if src:
-                    self.statusBar().showMessage(f"MIDI in: {src} -> {dst}")
+                    time.sleep(0.1)
+                if made:
+                    self.statusBar().showMessage(f"MIDI in: {made} MPK ports linked")
                 else:
                     self.statusBar().showMessage("MIDI in open, MPK261 not linked")
-                # avoid double notes: drop the direct MPK261 -> synth links so
-                # the arp is the ONLY sound source for the keyboard.
+                # avoid double notes + control bypass: drop the direct
+                # MPK261 -> synth links so the arp is the ONLY path.
                 try:
-                    dropped = [s for s in ("FLUID Synth", "Helm", "Surge")
-                               if disconnect_alsa_all("MPK261 Port A", s)]
+                    dropped = [s for s in ("yoshimi", "FLUID Synth", "Helm", "Surge")
+                               if disconnect_alsa_every("MPK261", s)]
                 except Exception:  # noqa: BLE001
                     dropped = []
                 if dropped:

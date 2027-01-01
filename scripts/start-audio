@@ -94,13 +94,16 @@ find_keyboard() {
 }
 
 connect_port() {
-    local src="$1" dst="$2" label="$3"
+    local src="$1" dst="$2" label="$3" i
     [ -n "$src" ] && [ -n "$dst" ] || return 1
-    if aconnect "$src" "$dst" 2>/dev/null; then
-        say "  ✓ $label ($src → $dst)"
-    else
-        warn "could not connect $label ($src → $dst)"
-    fi
+    for i in 1 2 3 4 5; do
+        if aconnect "$src" "$dst" 2>/dev/null; then
+            say "  ✓ $label ($src → $dst)"
+            return 0
+        fi
+        sleep 0.3
+    done
+    warn "could not connect $label ($src → $dst)"
 }
 
 # ------------------------------------------------------------------- audio

@@ -233,3 +233,41 @@ def disconnect_alsa_all(source_substr: str, target_substr: str) -> bool:
                            capture_output=True)
             found = True
     return found
+
+
+def connect_alsa_all(source_substr: str, target_substr: str) -> int:
+    """Connect *every* source port matching ``source_substr`` to ``target``.
+
+    Multi-port controllers (e.g. MPK261: Port A/B + MIDI + Remote) expose their
+    keys on one port and their faders/knobs on another, so connecting just the
+    first match leaves controls dead. Returns the number of links made.
+    """
+    ports = _alsa_ports()
+    try:
+        dst = _alsa_find(target_substr, ports)
+    except RuntimeError:
+        return 0
+    made = 0
+    for client, port, name in ports:
+        if source_substr.lower() in name.lower():
+            res = subprocess.run(["aconnect", f"{client}:{port}", dst],
+                                 capture_output=True, text=True)
+            if res.returncode == 0:
+                made += 1
+    return made
+
+
+def disconnect_alsa_every(source_substr: str, target_substr: str) -> int:
+    """Disconnect *every* source port matching ``source_substr`` from every port
+    matching ``target_substr`` (best-effort). Returns the number removed."""
+    ports = _alsa_ports()
+    srcs = [(c, p) for c, p, n in ports if source_substr.lower() in n.lower()]
+    dsts = [(c, p) for c, p, n in ports if target_substr.lower() in n.lower()]
+    made = 0
+    for sc, sp in srcs:
+        for dc, dp in dsts:
+            res = subprocess.run(["aconnect", "-x", f"{sc}:{sp}", f"{dc}:{dp}"],
+                                 capture_output=True, text=True)
+            if res.returncode == 0:
+                made += 1
+    return made
