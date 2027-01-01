@@ -164,6 +164,8 @@ class LiveArp:
         self._bass_last_tick = 0
         self._bass_active = False
         self._last_tick = 0
+        self._tick16 = 0
+        self._last_bar = 0
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -788,27 +790,33 @@ class LiveArp:
         self._last_bar = self._last_tick // (4 * PPQN)
         while not self._stop.is_set():
             self.tick()
-            now = self._clock.ticks()
-            step16 = PPQN // 4  # a 16th note
-            while now - self._tick16 >= step16:
-                self._tick16 += step16
-                if self.midi_out is not None:
-                    getattr(self.midi_out, "tick16", lambda: None)()
-            bar = now // (4 * PPQN)
-            if bar != self._last_bar:
-                self._last_bar = bar
-                if self.midi_out is not None:
-                    getattr(self.midi_out, "bar_reset", lambda: None)()
-                if self._ramp_to is not None:
-                    self._ramp_bar += 1
-                    if self._ramp_bar <= self._ramp_bars:
-                        frac = self._ramp_bar / self._ramp_bars
-                        new_bpm = self._ramp_from + (self._ramp_to - self._ramp_from) * frac
-                        if isinstance(self._clock, TempoClock):
-                            self._clock.set_bpm(new_bpm)
-                    else:
-                        self._ramp_to = None
+            self._send_clock()
             self._stop.wait(0.001)
+
+    def _send_clock(self) -> None:
+        """Advance the 16th-note tick + bar-reset clock (CC 102/103 — the drum
+        brain follows these), plus the BPM ramp. Called by ``_run`` (headless
+        thread) and by the IDE's tick loop so both keep the drums in sync."""
+        now = self._clock.ticks()
+        step16 = PPQN // 4  # a 16th note
+        while now - self._tick16 >= step16:
+            self._tick16 += step16
+            if self.midi_out is not None:
+                getattr(self.midi_out, "tick16", lambda: None)()
+        bar = now // (4 * PPQN)
+        if bar != self._last_bar:
+            self._last_bar = bar
+            if self.midi_out is not None:
+                getattr(self.midi_out, "bar_reset", lambda: None)()
+            if self._ramp_to is not None:
+                self._ramp_bar += 1
+                if self._ramp_bar <= self._ramp_bars:
+                    frac = self._ramp_bar / self._ramp_bars
+                    new_bpm = self._ramp_from + (self._ramp_to - self._ramp_from) * frac
+                    if isinstance(self._clock, TempoClock):
+                        self._clock.set_bpm(new_bpm)
+                else:
+                    self._ramp_to = None
 
     # --- persistence ------------------------------------------------------
     def save_mappings(self, path: str) -> None:

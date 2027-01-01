@@ -812,6 +812,7 @@ class MainWindow(QMainWindow):
     def _on_tick(self) -> None:
         if self._playing:
             self.arp.tick()
+            self.arp._send_clock()
         else:
             self.arp.poll_input()
         cc = self.arp.last_cc
